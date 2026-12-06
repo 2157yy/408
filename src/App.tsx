@@ -4,6 +4,7 @@ import { relatedLab } from './questionMedia';
 import type { Question } from './types';
 
 const AnimationLab = lazy(() => import('./AnimationLab').then((module) => ({ default: module.AnimationLab })));
+const EnglishStudio = lazy(() => import('./english/EnglishStudio').then((module) => ({ default: module.EnglishStudio })));
 const asset = (file: string) => `/assets/${encodeURIComponent(file)}`;
 function QuestionFigure({ question, src, index }: { question: Question; src: string; index: number }) {
   return <figure className="question-figure">
@@ -27,7 +28,9 @@ function QuestionPrompt({ question }: { question: Question }) {
 function App() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [panel, setPanel] = useState<'study' | 'lab'>('study');
+  const [panel, setPanel] = useState<'study' | 'lab' | 'english'>(() =>
+    window.location.hash.startsWith('#/english') ? 'english' : 'study'
+  );
   const [labTarget, setLabTarget] = useState('dijkstra');
   const [term, setTerm] = useState('');
   const [subject, setSubject] = useState('');
@@ -94,17 +97,28 @@ function App() {
     setMastered(next);
   }
 
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.startsWith('#/english')) setPanel('english');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   return <div className="app-shell">
-    <header className="masthead">
-      <div className="brandline"><span className="brand-mark">408</span><span>纸上复习室</span><span className="brand-rule" /><span className="edition">真题 · 教材 · 动画</span></div>
-      <div className="hero-copy"><div className="eyebrow">A QUIETER WAY TO STUDY</div><h1>一题一页，慢慢想明白。</h1><p>翻开一张题卡，先独立推演，再展开解析。教材图会告诉你为什么，动画把看不见的过程一步步演出来。</p></div>
-      <div className="hero-stats"><span><b>200</b> 道题</span><i>·</i><span><b>4</b> 门专业课</span><i>·</i><span><b>18</b> 个年份</span><i>·</i><span><b>{mastered.size}</b> 道已掌握</span></div>
+    <header className="masthead" style={panel === 'english' ? { paddingBottom: '12px' } : undefined}>
+      <div className="brandline"><span className="brand-mark">408</span><span>考研纸上复习室</span><span className="brand-rule" /><span className="edition">408 专业课 · 考研英语（二）十年真题</span></div>
+      {panel !== 'english' && <>
+        <div className="hero-copy"><div className="eyebrow">A QUIETER WAY TO STUDY</div><h1>一题一页，慢慢想明白。</h1><p>翻开一张题卡，先独立推演，再展开解析。教材图会告诉你为什么，动画把看不见的过程一步步演出来。</p></div>
+        <div className="hero-stats"><span><b>200</b> 道题</span><i>·</i><span><b>4</b> 门专业课</span><i>·</i><span><b>18</b> 个年份</span><i>·</i><span><b>{mastered.size}</b> 道已掌握</span></div>
+      </>}
     </header>
 
     <nav className="top-tabs" aria-label="复习模式">
-      <button className={panel === 'study' ? 'selected' : ''} onClick={() => setPanel('study')}><span>01</span> 题目卡片</button>
-      <button className={panel === 'lab' ? 'selected' : ''} onClick={() => setPanel('lab')}><span>02</span> 动画实验室</button>
-      <span className="tabs-note">四本王道教材 · 图解与通俗讲解</span>
+      <button className={panel === 'study' ? 'selected' : ''} onClick={() => { setPanel('study'); if (window.location.hash.startsWith('#/english')) history.replaceState(null, '', window.location.pathname); }}><span>01</span> 408 题目卡片</button>
+      <button className={panel === 'lab' ? 'selected' : ''} onClick={() => { setPanel('lab'); if (window.location.hash.startsWith('#/english')) history.replaceState(null, '', window.location.pathname); }}><span>02</span> 动画实验室</button>
+      <button className={panel === 'english' ? 'selected' : ''} onClick={() => { setPanel('english'); if (!window.location.hash.startsWith('#/english')) window.location.hash = '#/english'; }}><span>03</span> 考研英语（二）真题书架</button>
+      <span className="tabs-note">{panel === 'english' ? '2017–2026 十年真题 · 点词即译 · 生词与长难句本 · AI 诊断' : '四本王道教材 · 图解与通俗讲解'}</span>
     </nav>
 
     {panel === 'study' ? <main className="study-view">
@@ -143,7 +157,7 @@ function App() {
         <div className="deck-nav"><button onClick={() => move(-1)} aria-label="上一题">← <span>上一题</span></button><div className="progress-dots"><span style={{ width: `${filtered.length ? ((index + 1) / filtered.length) * 100 : 0}%` }} /></div><button onClick={() => move(1)} aria-label="下一题"><span>下一题</span> →</button></div>
       </section> : <div className="empty-state"><div>✳</div><h2>这一页暂时空着。</h2><p>换个关键词，或者清除筛选条件再找找。</p><button onClick={() => { setTerm(''); setSubject(''); setYear(''); setKind(''); }}>清除筛选</button></div>}
       <footer className="page-footer"><span>原题来源 <a href="https://zhenti.beokayy.club" target="_blank" rel="noreferrer">BOK408 档案室</a></span><span>2026† 为公开回忆整理版 · 图解来自 book/ 中四本王道教材</span></footer>
-    </main> : <Suspense fallback={<div className="lab-loading">正在装订动画实验室…</div>}><AnimationLab initialDemo={labTarget} /></Suspense>}
+    </main> : panel === 'lab' ? <Suspense fallback={<div className="lab-loading">正在装订动画实验室…</div>}><AnimationLab initialDemo={labTarget} /></Suspense> : <Suspense fallback={<div className="lab-loading">正在打开考研英语（二）十年真题书架…</div>}><EnglishStudio /></Suspense>}
 
     {zoom && <div className="zoom-backdrop" role="presentation" onClick={() => setZoom(null)}><div className="zoom-dialog" role="dialog" aria-modal="true" aria-label={figureNotes[zoom].title} onClick={(e) => e.stopPropagation()}><button className="zoom-close" onClick={() => setZoom(null)} aria-label="关闭">×</button><div className="zoom-image-wrap"><img src={asset(zoom)} alt={figureNotes[zoom].title} /></div><div className="zoom-text"><span>TEXTBOOK VISUAL</span><h2>{figureNotes[zoom].title}</h2><p>{figureNotes[zoom].plain}</p></div></div></div>}
   </div>;
