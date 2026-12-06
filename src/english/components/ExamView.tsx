@@ -100,10 +100,12 @@ export const ExamView: React.FC<ExamViewProps> = ({
   const [sentenceModal, setSentenceModal] = useState<SentenceClickPayload | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
+  const loadedRef = useRef(false);
 
   // Load exam paper & user state
   useEffect(() => {
     let alive = true;
+    loadedRef.current = false;
     setLoading(true);
     setVisibleTranslations({});
     setLatestAIReport(null);
@@ -116,6 +118,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
       setUnlockedScopes(res.unlockedScopes || []);
       setSavedVocabSet(new Set(res.savedVocabWords || []));
       setSavedSentenceSet(new Set(res.savedSentences || []));
+      loadedRef.current = true;
       setLoading(false);
     }).catch((err) => {
       if (alive) {
@@ -167,6 +170,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (!loadedRef.current) return;
       api.saveDraft(year, { ...draftRef.current, elapsedSeconds: secsRef.current }).catch(() => {});
     };
   }, [year]);

@@ -360,10 +360,26 @@ export const api = {
       submittedScopes: {},
     };
 
+    const attempts = store.attempts.filter((a) => a.year === year);
+    if (draft.submittedScopes && Object.keys(draft.submittedScopes).length > 0) {
+      const mergedAnswers = { ...(draft.answers || {}) };
+      const attemptById = Object.fromEntries(attempts.map((a) => [a.id, a]));
+      for (const attId of Object.values(draft.submittedScopes)) {
+        const att = attemptById[attId];
+        if (!att) continue;
+        for (const d of att.details || []) {
+          if (d.userAnswer && !mergedAnswers[String(d.questionNumber)]) {
+            mergedAnswers[String(d.questionNumber)] = d.userAnswer;
+          }
+        }
+      }
+      draft.answers = mergedAnswers;
+    }
+
     return {
       exam,
       draft,
-      attempts: store.attempts.filter((a) => a.year === year),
+      attempts,
       unlockedScopes: store.unlockedTranslations[yrKey] || [],
       savedSentences: store.sentences.filter((s) => s.year === year).map((s) => s.sentence),
       savedVocabWords: Object.keys(store.vocab || {}),
@@ -553,13 +569,16 @@ export const api = {
         elapsedSeconds: 0,
         submittedScopes: {},
       };
+      const mergedAnswers = partial.answers
+        ? { ...(prev.answers || {}), ...partial.answers }
+        : prev.answers;
       store.drafts[yrKey] = {
         ...prev,
-        answers: partial.answers !== undefined ? partial.answers : prev.answers,
+        answers: mergedAnswers,
         subjective: partial.subjective !== undefined ? { ...prev.subjective, ...partial.subjective } : prev.subjective,
-        eliminated: partial.eliminated !== undefined ? partial.eliminated : prev.eliminated,
+        eliminated: partial.eliminated !== undefined ? { ...(prev.eliminated || {}), ...partial.eliminated } : prev.eliminated,
         flagged: partial.flagged !== undefined ? partial.flagged : prev.flagged,
-        elapsedSeconds: typeof partial.elapsedSeconds === 'number' ? partial.elapsedSeconds : prev.elapsedSeconds,
+        elapsedSeconds: typeof partial.elapsedSeconds === 'number' ? Math.max(prev.elapsedSeconds || 0, partial.elapsedSeconds) : prev.elapsedSeconds,
         updatedAt: new Date().toISOString(),
       };
       return store.drafts[yrKey];
