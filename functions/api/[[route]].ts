@@ -238,6 +238,140 @@ function validateCredentials(usernameRaw: string, password: string): { username:
   return { username, displayName };
 }
 
+  // Helper: smart conflict-free merge when two devices edit concurrently (row.revision > baseRevision)
+function mergeEnglishStates(cloud: Record<string, unknown>, incoming: Record<string, unknown>): Record<string, unknown> {
+  const out = structuredClone(cloud);
+  const cVocab = (out.vocab && typeof out.vocab === 'object' ? out.vocab : {}) as Record<string, Record<string, unknown>>;
+  const iVocab = (incoming.vocab && typeof incoming.vocab === 'object' ? incoming.vocab : {}) as Record<string, Record<string, unknown>>;
+  const rank: Record<string, number> = { new: 0, learning: 1, mastered: 2 };
+
+  for (const [word, inc] of Object.entries(iVocab)) {
+    const ex = cVocab[word];
+    if (!ex) {
+      cVocab[word] = structuredClone(inc);
+    } else {
+      const exM = String(ex.mastery || 'new');
+      const incM = String(inc.mastery || 'new');
+      ex.mastery = (rank[incM] ?? 0) > (rank[exM] ?? 0) ? incM : exM;
+      ex.starred = Boolean(ex.starred) || Boolean(inc.starred);
+      ex.clickCount = Math.max(Number(ex.clickCount || 1), Number(inc.clickCount || 1));
+      ex.reviewCount = Math.max(Number(ex.reviewCount || 0), Number(inc.reviewCount || 0));
+      if (!ex.note && inc.note) ex.note = inc.note;
+      const exTs = String(ex.lastClickedAt || '');
+      const incTs = String(inc.lastClickedAt || '');
+      if (incTs > exTs) ex.lastClickedAt = incTs;
+      const exCtx = Array.isArray(ex.contexts) ? (ex.contexts as Array<Record<string, unknown>>) : [];
+      const incCtx = Array.isArray(inc.contexts) ? (inc.contexts as Array<Record<string, unknown>>) : [];
+      for (const ctx of incCtx) {
+        if (!exCtx.some((c) => c.year === ctx.year && c.sentence === ctx.sentence)) {
+          exCtx.push(ctx);
+        }
+      }
+      ex.contexts = exCtx.slice(0, 8);
+    }
+  }
+  out.vocab = cVocab;
+
+  // Merge sentences
+  const cSent = Array.isArray(out.sentences) ? (out.sentences as Array<Record<string, unknown>>) : [];
+  const iSent = Array.isArray(incoming.sentences) ? (incoming.sentences as Array<Record<string, unknown>>) : [];
+  for (const s of iSent) {
+    const existing = cSent.find((x) => x.sentence === s.sentence && x.year === s.year);
+    if (!existing) {
+      cSent.push(structuredClone(s));
+    } else {
+      existing.mastered = Boolean(existing.mastered) || Boolean(s.mastered);
+      existing.starred = Boolean(existing.starred) || Boolean(s.starred);
+      if (!existing.note && s.note) existing.note = s.note;
+    }
+  }
+  out.sentences = cSent;
+
+  // Merge attempts by id
+  const cAtt = Array.isArray(out.attempts) ? (out.attempts as Array<Record<string, unknown>>) : [];
+  const iAtt = Array.isArray(incoming.attempts) ? (incoming.attempts as Array<Record<string, unknown>>) : [];
+  const attIds = new Set(cAtt.map((a) => String(a.id)));
+  for (const a of iAtt) {
+    if (!attIds.has(String(a.id))) {
+      cAtt.push(structuredClone(a));
+      attIds.add(String(a.id));
+    }
+  }
+  cAtt.sort((a, b) => String(a.submittedAt || '').localeCompare(String(b.submittedAt || '')));
+  out.attempts = cAtt;
+
+  // Merge questionLogs by id
+  const cLogs = Array.isArray(out.questionLogs) ? (out.questionLogs as Array<Record<string, unknown>>) : [];
+  const iLogs = Array.isArray(incoming.questionLogs) ? (incoming.questionLogs as Array<Record<string, unknown>>) : [];
+  const logIds = new Set(cLogs.map((l) => String(l.id)));
+  for (const l of iLogs) {
+    if (!logIds.has(String(l.id))) {
+      cLogs.push(structuredClone(l));
+      logIds.add(String(l.id));
+    }
+  }
+  out.questionLogs = cLogs;
+
+  // Merge unlockedTranslations
+  const cUnl = (out.unlockedTranslations && typeof out.unlockedTranslations === 'object'
+    ? out.unlockedTranslations
+    : {}) as Record<string, string[]>;
+  const iUnl = (incoming.unlockedTranslations && typeof incoming.unlockedTranslations === 'object'
+    ? incoming.unlockedTranslations
+    : {}) as Record<string, string[]>;
+  for (const [yr, scopes] of Object.entries(iUnl)) {
+    cUnl[yr] = [...new Set([...(cUnl[yr] || []), ...(Array.isArray(scopes) ? scopes : [])])];
+  }
+  out.unlockedTranslations = cUnl;
+
+  // Merge drafts per year
+  const cDrafts = (out.drafts && typeof out.drafts === 'object' ? out.drafts : {}) as Record<string, Record<string, unknown>>;
+  const iDrafts = (incoming.drafts && typeof incoming.drafts === 'object' ? incoming.drafts : {}) as Record<string, Record<string, unknown>>;
+  for (const [yr, idr] of Object.entries(iDrafts)) {
+    const cdr = cDrafts[yr];
+    if (!cdr) {
+      cDrafts[yr] = structuredClone(idr);
+    } else {
+      cdr.answers = { ...((cdr.answers as Record<string, string>) || {}), ...((idr.answers as Record<string, string>) || {}) };
+      cdr.submittedScopes = { ...((cdr.submittedScopes as Record<string, string>) || {}), ...((idr.submittedScopes as Record<string, string>) || {}) };
+      cdr.elapsedSeconds = Math.max(Number(cdr.elapsedSeconds || 0), Number(idr.elapsedSeconds || 0));
+      const cSubj = (cdr.subjective as Record<string, string>) || {};
+      const iSubj = (idr.subjective as Record<string, string>) || {};
+      cdr.subjective = {
+        translation: (iSubj.translation || '').length >= (cSubj.translation || '').length ? (iSubj.translation || '') : (cSubj.translation || ''),
+        writingA: (iSubj.writingA || '').length >= (cSubj.writingA || '').length ? (iSubj.writingA || '') : (cSubj.writingA || ''),
+        writingB: (iSubj.writingB || '').length >= (cSubj.writingB || '').length ? (iSubj.writingB || '') : (cSubj.writingB || ''),
+      };
+    }
+  }
+  out.drafts = cDrafts;
+
+  // Merge AI reports by id
+  const cRep = Array.isArray(out.aiReports) ? (out.aiReports as Array<Record<string, unknown>>) : [];
+  const iRep = Array.isArray(incoming.aiReports) ? (incoming.aiReports as Array<Record<string, unknown>>) : [];
+  const repIds = new Set(cRep.map((r) => String(r.id)));
+  for (const r of iRep) {
+    if (!repIds.has(String(r.id))) {
+      cRep.push(structuredClone(r));
+      repIds.add(String(r.id));
+    }
+  }
+  cRep.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  out.aiReports = cRep.slice(0, 50);
+
+  // Merge referenceChecks
+  const cRef = (out.referenceChecks && typeof out.referenceChecks === 'object' ? out.referenceChecks : {}) as Record<string, boolean>;
+  const iRef = (incoming.referenceChecks && typeof incoming.referenceChecks === 'object' ? incoming.referenceChecks : {}) as Record<string, boolean>;
+  out.referenceChecks = { ...cRef, ...iRef };
+
+  // Keep latest settings
+  if (incoming.settings && typeof incoming.settings === 'object') {
+    out.settings = { ...((out.settings as Record<string, unknown>) || {}), ...(incoming.settings as Record<string, unknown>) };
+  }
+
+  return out;
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -337,6 +471,32 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       );
     }
 
+    // 5b. Auth: change password (requires active session + current password)
+    if (route === 'auth/change-password' && method === 'POST') {
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) throw new HttpError(401, '请先登录账号');
+      const body = await readBoundedJson<{ currentPassword?: string; newPassword?: string }>(request, 4096);
+      const curPwd = body.currentPassword || '';
+      const newPwd = body.newPassword || '';
+      if (!newPwd || newPwd.length < 6 || newPwd.length > 128) {
+        throw new HttpError(400, '新密码长度需在 6–128 位之间');
+      }
+      const row = await env.DB.prepare('SELECT password_hash, password_salt FROM users WHERE id = ?')
+        .bind(user.id)
+        .first<{ password_hash: string; password_salt: string }>();
+      if (!row) throw new HttpError(404, '账号不存在');
+      const curHash = await hashPassword(curPwd, row.password_salt);
+      if (!(await constantTimeEqual(curHash, row.password_hash))) {
+        throw new HttpError(401, '当前密码不正确');
+      }
+      const nextSalt = randomHex(16);
+      const nextHash = await hashPassword(newPwd, nextSalt);
+      await env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?')
+        .bind(nextHash, nextSalt, user.id)
+        .run();
+      return jsonResponse({ ok: true });
+    }
+
     // 6. Sync English state (vocab, sentences, drafts, attempts, questionLogs, aiReports, referenceChecks)
     if (route === 'sync/english') {
       const user = await resolveSessionUser(request, env.DB);
@@ -360,11 +520,27 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       }
 
       if (method === 'PUT') {
-        const body = await readBoundedJson<{ state?: unknown }>(request, MAX_ENGLISH_STATE_BYTES);
+        const body = await readBoundedJson<{ state?: unknown; baseRevision?: number }>(request, MAX_ENGLISH_STATE_BYTES);
         if (!body.state || typeof body.state !== 'object') {
           throw new HttpError(400, '缺少有效的英语同步数据');
         }
-        const stateStr = JSON.stringify(body.state);
+
+        // Check existing revision for multi-device conflict-free merge
+        const existing = await env.DB.prepare(
+          'SELECT state_json, revision FROM user_english_state WHERE user_id = ?'
+        )
+          .bind(user.id)
+          .first<{ state_json: string; revision: number }>();
+
+        let finalState = body.state as Record<string, unknown>;
+        let merged = false;
+        if (existing && typeof body.baseRevision === 'number' && existing.revision > body.baseRevision) {
+          const cloudObj = JSON.parse(existing.state_json) as Record<string, unknown>;
+          finalState = mergeEnglishStates(cloudObj, finalState);
+          merged = true;
+        }
+
+        const stateStr = JSON.stringify(finalState);
         if (new TextEncoder().encode(stateStr).byteLength > MAX_ENGLISH_STATE_BYTES) {
           throw new HttpError(413, '数据体积超过云端上限');
         }
@@ -384,7 +560,13 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           .bind(user.id)
           .first<{ revision: number; updated_at: string }>();
 
-        return jsonResponse({ ok: true, updatedAt: meta?.updated_at || now, revision: meta?.revision || 1 });
+        return jsonResponse({
+          ok: true,
+          merged,
+          state: merged ? finalState : undefined,
+          updatedAt: meta?.updated_at || now,
+          revision: meta?.revision || 1,
+        });
       }
     }
 
@@ -404,11 +586,20 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       }
 
       if (method === 'PUT') {
-        const body = await readBoundedJson<{ mastered?: unknown }>(request, MAX_408_STATE_BYTES);
+        const body = await readBoundedJson<{ mastered?: unknown; merge?: boolean }>(request, MAX_408_STATE_BYTES);
         if (!Array.isArray(body.mastered)) {
           throw new HttpError(400, 'mastered 必须是题号数组');
         }
-        const cleanList = body.mastered.filter((x): x is string => typeof x === 'string').slice(0, 2000);
+        let cleanList = body.mastered.filter((x): x is string => typeof x === 'string').slice(0, 2000);
+        if (body.merge) {
+          const existing = await env.DB.prepare('SELECT mastered_json FROM user_408_state WHERE user_id = ?')
+            .bind(user.id)
+            .first<{ mastered_json: string }>();
+          if (existing) {
+            const prev = JSON.parse(existing.mastered_json) as string[];
+            cleanList = [...new Set([...prev, ...cleanList])].slice(0, 2000);
+          }
+        }
         const now = new Date().toISOString();
         await env.DB.prepare(
           `INSERT INTO user_408_state (user_id, mastered_json, updated_at)
@@ -419,7 +610,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         )
           .bind(user.id, JSON.stringify(cleanList), now)
           .run();
-        return jsonResponse({ ok: true, updatedAt: now });
+        return jsonResponse({ ok: true, mastered: cleanList, updatedAt: now });
       }
     }
 

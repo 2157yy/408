@@ -29,6 +29,10 @@ export function AccountModal({
   const [mergeGuest, setMergeGuest] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPwdForm, setShowPwdForm] = useState(false);
+  const [curPwd, setCurPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [pwdMsg, setPwdMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,8 +101,48 @@ export function AccountModal({
 
             <p className="cloud-hint">
               你的<strong>考研英语生词本、长难句本、十年作答记录、AI 诊断日志</strong>以及
-              <strong>408 已掌握进度</strong>均与当前账号独立绑定；在不同设备登录同一账号即可自动同步，退出登录后本机不会向他人泄露你的记录。
+              <strong>408 已掌握进度</strong>均由 Cloudflare D1 持久化保存，支持<strong>手机与电脑多端自动同步与无冲突合并</strong>，清理浏览器缓存也不会丢失。
             </p>
+
+            {showPwdForm && (
+              <div style={{ marginBottom: '14px', padding: '12px', background: '#f5f0e5', borderRadius: '10px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '8px' }}>修改登录密码</div>
+                <label className="cloud-field">
+                  <span>当前密码</span>
+                  <input type="password" value={curPwd} onChange={(e) => setCurPwd(e.target.value)} placeholder="输入当前密码" />
+                </label>
+                <label className="cloud-field">
+                  <span>新密码（至少 6 位）</span>
+                  <input type="password" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} placeholder="输入新密码" />
+                </label>
+                {pwdMsg && <div style={{ fontSize: '12px', marginBottom: '8px', color: pwdMsg.includes('成功') ? '#265c43' : '#a53328' }}>{pwdMsg}</div>}
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                  <button type="button" className="cloud-close-btn" style={{ width: 'auto', padding: '0 10px', fontSize: '12px' }} onClick={() => setShowPwdForm(false)}>取消</button>
+                  <button
+                    type="button"
+                    className="cloud-btn-primary"
+                    style={{ padding: '6px 12px', fontSize: '12.5px' }}
+                    disabled={busy}
+                    onClick={async () => {
+                      setPwdMsg(null);
+                      setBusy(true);
+                      try {
+                        await cloudSync.changePassword(curPwd, newPwd);
+                        setPwdMsg('密码修改成功！下次登录请使用新密码。');
+                        setCurPwd('');
+                        setNewPwd('');
+                      } catch (err) {
+                        setPwdMsg(err instanceof Error ? err.message : '修改失败');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    确认修改
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="cloud-actions-row">
               <button
@@ -114,10 +158,21 @@ export function AccountModal({
                   }
                 }}
               >
-                {status === 'syncing' ? '同步中…' : '立即同步云端'}
+                {status === 'syncing' ? '双向同步中…' : '立即双向同步'}
+              </button>
+              <button
+                type="button"
+                className="cloud-close-btn"
+                style={{ width: 'auto', padding: '0 12px', height: '38px', fontSize: '13px', fontWeight: 600 }}
+                onClick={() => {
+                  setShowPwdForm((v) => !v);
+                  setPwdMsg(null);
+                }}
+              >
+                修改密码
               </button>
               <button type="button" className="cloud-btn-danger" disabled={busy} onClick={handleSignOut}>
-                退出当前账号
+                退出账号
               </button>
             </div>
           </div>

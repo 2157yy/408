@@ -95,6 +95,9 @@ let activeUserId: string | null = null;
 let storeCache: UserStore | null = null;
 let syncTimer: number | null = null;
 let pendingDirty = false;
+let lastKnownRevision = 0;
+let lastPullTime = 0;
+let pullInFlight = false;
 let examsPromise: Promise<{ exams: ExamPaper[]; byYear: Record<number, ExamPaper> }> | null = null;
 let dictPromise: Promise<{ entries: Record<string, DictEntryRaw>; inflections: Record<string, string> }> | null = null;
 let refPromise: Promise<KaoyanReference> | null = null;
@@ -240,6 +243,26 @@ function getStore(): UserStore {
   return storeCache;
 }
 
+async function pushWithConflictMerge(keepalive = false) {
+  if (!activeUserId || !cloudSync.user || !storeCache) return;
+  pendingDirty = false;
+  const res = await cloudSync.pushEnglishState(storeCache, {
+    keepalive,
+    baseRevision: lastKnownRevision,
+  });
+  if (!res) return;
+  lastKnownRevision = res.revision;
+  if (res.merged && res.state) {
+    storeCache = normalizeStore(res.state as Partial<UserStore>);
+    try {
+      localStorage.setItem(currentStorageKey(), JSON.stringify(storeCache));
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+  }
+}
+
 function scheduleCloudPush(immediate = false) {
   if (!activeUserId || !cloudSync.user) return;
   pendingDirty = true;
@@ -247,25 +270,62 @@ function scheduleCloudPush(immediate = false) {
     window.clearTimeout(syncTimer);
     syncTimer = null;
   }
-  const run = () => {
-    if (!activeUserId || !cloudSync.user || !storeCache) return;
-    pendingDirty = false;
-    void cloudSync.pushEnglishState(storeCache);
-  };
   if (immediate) {
-    run();
+    void pushWithConflictMerge(false);
   } else {
-    syncTimer = window.setTimeout(run, 650);
+    syncTimer = window.setTimeout(() => {
+      syncTimer = null;
+      void pushWithConflictMerge(false);
+    }, 650);
+  }
+}
+
+async function pullLatestFromCloud(force = false) {
+  if (!activeUserId || !cloudSync.user || pullInFlight || pendingDirty) return;
+  const now = Date.now();
+  if (!force && now - lastPullTime < 5000) return;
+  pullInFlight = true;
+  lastPullTime = now;
+  try {
+    const { state: cloudRaw, updatedAt, revision } = await cloudSync.fetchEnglishState();
+    if (cloudRaw && revision > lastKnownRevision) {
+      const cloudStore = normalizeStore(cloudRaw as Partial<UserStore>);
+      storeCache = cloudStore;
+      lastKnownRevision = revision;
+      try {
+        localStorage.setItem(currentStorageKey(), JSON.stringify(cloudStore));
+      } catch {
+        // ignore
+      }
+      cloudSync.setStatus('synced', { lastSyncedAt: updatedAt || new Date().toISOString(), lastError: null });
+      window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+    }
+  } catch {
+    // ignore silent background pull failure
+  } finally {
+    pullInFlight = false;
   }
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
     if (pendingDirty && activeUserId && cloudSync.user && storeCache) {
-      pendingDirty = false;
-      void cloudSync.pushEnglishState(storeCache, true);
+      void pushWithConflictMerge(true);
     }
   });
+  window.addEventListener('focus', () => {
+    void pullLatestFromCloud(false);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void pullLatestFromCloud(false);
+    }
+  });
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      void pullLatestFromCloud(false);
+    }
+  }, 30000);
 }
 
 function saveStore(next: UserStore, immediateCloud = false) {
@@ -989,7 +1049,8 @@ export const api = {
 
     cloudSync.setStatus('syncing', { lastError: null });
     try {
-      const { state: cloudRaw, updatedAt } = await cloudSync.fetchEnglishState();
+      const { state: cloudRaw, updatedAt, revision } = await cloudSync.fetchEnglishState();
+      lastKnownRevision = revision;
       const cloudStore = cloudRaw ? normalizeStore(cloudRaw as Partial<UserStore>) : null;
       const localCachedUser = readRawKey(currentStorageKey());
 
@@ -1019,7 +1080,7 @@ export const api = {
       }
 
       if (shouldPush || !cloudStore) {
-        await cloudSync.pushEnglishState(finalStore);
+        await pushWithConflictMerge(false);
       } else {
         cloudSync.setStatus('synced', { lastSyncedAt: updatedAt || new Date().toISOString(), lastError: null });
       }
@@ -1033,7 +1094,8 @@ export const api = {
 
   async forcePushToCloud(): Promise<void> {
     if (!activeUserId || !cloudSync.user) return;
-    await cloudSync.pushEnglishState(getStore());
+    await pullLatestFromCloud(true);
+    await pushWithConflictMerge(false);
   },
 
   switchToGuestMode(): void {
@@ -1042,6 +1104,7 @@ export const api = {
       syncTimer = null;
     }
     pendingDirty = false;
+    lastKnownRevision = 0;
     activeUserId = null;
     storeCache = null;
     window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));

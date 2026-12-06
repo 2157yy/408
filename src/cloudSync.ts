@@ -111,31 +111,58 @@ class CloudSyncController {
     this.emit();
   }
 
-  async fetchEnglishState(): Promise<{ state: unknown | null; updatedAt: string | null }> {
-    const resp = await fetch('/api/sync/english', { credentials: 'include' });
-    if (!resp.ok) throw new Error('拉取云端英语数据失败');
-    return (await resp.json()) as { state: unknown | null; updatedAt: string | null };
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const resp = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || '修改密码失败');
+    }
   }
 
-  async pushEnglishState(state: unknown, keepalive = false): Promise<string | null> {
+  async fetchEnglishState(): Promise<{ state: unknown | null; updatedAt: string | null; revision: number }> {
+    const resp = await fetch('/api/sync/english', { credentials: 'include' });
+    if (!resp.ok) throw new Error('拉取云端英语数据失败');
+    const data = (await resp.json()) as { state: unknown | null; updatedAt: string | null; revision?: number };
+    return { state: data.state, updatedAt: data.updatedAt, revision: data.revision || 0 };
+  }
+
+  async pushEnglishState(
+    state: unknown,
+    options?: { keepalive?: boolean; baseRevision?: number }
+  ): Promise<{ updatedAt: string; revision: number; merged: boolean; state?: unknown } | null> {
     if (!this.user) return null;
     this.setStatus('syncing', { lastError: null });
     try {
       const resp = await fetch('/api/sync/english', {
         method: 'PUT',
         credentials: 'include',
-        keepalive,
+        keepalive: Boolean(options?.keepalive),
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state }),
+        body: JSON.stringify({ state, baseRevision: options?.baseRevision }),
       });
       if (!resp.ok) {
         const errData = (await resp.json().catch(() => ({}))) as { error?: string };
         throw new Error(errData.error || `同步失败 (${resp.status})`);
       }
-      const data = (await resp.json()) as { updatedAt?: string };
+      const data = (await resp.json()) as {
+        updatedAt?: string;
+        revision?: number;
+        merged?: boolean;
+        state?: unknown;
+      };
       const ts = data.updatedAt || new Date().toISOString();
       this.setStatus('synced', { lastSyncedAt: ts, lastError: null });
-      return ts;
+      return {
+        updatedAt: ts,
+        revision: data.revision || (options?.baseRevision || 0) + 1,
+        merged: Boolean(data.merged),
+        state: data.state,
+      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : '网络异常';
       this.setStatus('error', { lastError: msg });

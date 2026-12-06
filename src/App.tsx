@@ -82,7 +82,18 @@ function App() {
     cloudSync.init().then((u) => {
       if (u) void hydrateUserCloud(u, false);
     });
-    return unsub;
+    const onFocusSync408 = () => {
+      if (cloudSync.user) {
+        void cloudSync.fetch408Mastered().then((list) => {
+          if (list) setMastered(new Set(list));
+        });
+      }
+    };
+    window.addEventListener('focus', onFocusSync408);
+    return () => {
+      unsub();
+      window.removeEventListener('focus', onFocusSync408);
+    };
   }, [hydrateUserCloud]);
 
   useEffect(() => {
