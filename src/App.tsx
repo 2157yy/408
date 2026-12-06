@@ -1,4 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { AccountModal } from './AccountModal';
+import { cloudSync, type CloudUser, type SyncStatus } from './cloudSync';
+import { api as englishApi } from './english/api';
 import { figureNotes, figuresFor } from './knowledge';
 import { relatedLab } from './questionMedia';
 import type { Question } from './types';
@@ -43,6 +46,44 @@ function App() {
   const [choiceSubmitted, setChoiceSubmitted] = useState(false);
   const [zoom, setZoom] = useState<string | null>(null);
   const [mastered, setMastered] = useState(() => new Set(Object.keys(localStorage).filter((key) => key.startsWith('master-') && localStorage.getItem(key) === '1').map((key) => key.slice(7))));
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(cloudSync.user);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(cloudSync.status);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(cloudSync.lastSyncedAt);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(cloudSync.lastError);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+
+  const hydrateUserCloud = useCallback(async (user: CloudUser, mergeGuest: boolean) => {
+    await englishApi.syncWithCloudUser(user, mergeGuest);
+    const cloud408 = await cloudSync.fetch408Mastered();
+    const localGuest408 = Object.keys(localStorage)
+      .filter((k) => k.startsWith('master-') && localStorage.getItem(k) === '1')
+      .map((k) => k.slice(7));
+
+    if (cloud408) {
+      const merged = mergeGuest ? [...new Set([...cloud408, ...localGuest408])] : cloud408;
+      setMastered(new Set(merged));
+      if (mergeGuest && merged.length > cloud408.length) {
+        await cloudSync.push408Mastered(merged);
+      }
+    } else if (mergeGuest && localGuest408.length > 0) {
+      await cloudSync.push408Mastered(localGuest408);
+    } else {
+      setMastered(new Set());
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsub = cloudSync.subscribe(() => {
+      setCloudUser(cloudSync.user);
+      setSyncStatus(cloudSync.status);
+      setLastSyncedAt(cloudSync.lastSyncedAt);
+      setLastSyncError(cloudSync.lastError);
+    });
+    cloudSync.init().then((u) => {
+      if (u) void hydrateUserCloud(u, false);
+    });
+    return unsub;
+  }, [hydrateUserCloud]);
 
   useEffect(() => {
     Promise.all([
@@ -93,7 +134,11 @@ function App() {
   function toggleMaster(q: Question) {
     const next = new Set(mastered);
     if (next.has(q.id)) next.delete(q.id); else next.add(q.id);
-    localStorage.setItem(`master-${q.id}`, next.has(q.id) ? '1' : '0');
+    if (!cloudUser) {
+      localStorage.setItem(`master-${q.id}`, next.has(q.id) ? '1' : '0');
+    } else {
+      void cloudSync.push408Mastered([...next]);
+    }
     setMastered(next);
   }
 
@@ -107,7 +152,23 @@ function App() {
 
   return <div className="app-shell">
     <header className="masthead" style={panel === 'english' ? { paddingBottom: '12px' } : undefined}>
-      <div className="brandline"><span className="brand-mark">408</span><span>考研纸上复习室</span><span className="brand-rule" /><span className="edition">408 专业课 · 考研英语（二）十年真题</span></div>
+      <div className="brandline">
+        <span className="brand-mark">408</span>
+        <span>考研纸上复习室</span>
+        <span className="brand-rule" />
+        <span className="edition">408 专业课 · 考研英语（二）十年真题</span>
+        <button
+          type="button"
+          className={`cloud-account-btn ${cloudUser ? 'signed-in' : ''}`}
+          onClick={() => setShowAccountModal(true)}
+          title={cloudUser ? `已登录 ${cloudUser.displayName}，数据独立同步至 Cloudflare D1` : '登录或注册独立账号，跨设备同步生词本、长难句本与刷题记录'}
+        >
+          <span className={`cloud-dot ${cloudUser ? syncStatus : 'guest'}`} aria-hidden="true" />
+          {cloudUser
+            ? `${cloudUser.displayName} · ${syncStatus === 'syncing' ? '同步中…' : syncStatus === 'error' ? '同步异常' : '云端已同步'}`
+            : '登录 / 注册云同步'}
+        </button>
+      </div>
       {panel !== 'english' && <>
         <div className="hero-copy"><div className="eyebrow">A QUIETER WAY TO STUDY</div><h1>一题一页，慢慢想明白。</h1><p>翻开一张题卡，先独立推演，再展开解析。教材图会告诉你为什么，动画把看不见的过程一步步演出来。</p></div>
         <div className="hero-stats"><span><b>200</b> 道题</span><i>·</i><span><b>4</b> 门专业课</span><i>·</i><span><b>18</b> 个年份</span><i>·</i><span><b>{mastered.size}</b> 道已掌握</span></div>
@@ -160,6 +221,32 @@ function App() {
     </main> : panel === 'lab' ? <Suspense fallback={<div className="lab-loading">正在装订动画实验室…</div>}><AnimationLab initialDemo={labTarget} /></Suspense> : <Suspense fallback={<div className="lab-loading">正在打开考研英语（二）十年真题书架…</div>}><EnglishStudio /></Suspense>}
 
     {zoom && <div className="zoom-backdrop" role="presentation" onClick={() => setZoom(null)}><div className="zoom-dialog" role="dialog" aria-modal="true" aria-label={figureNotes[zoom].title} onClick={(e) => e.stopPropagation()}><button className="zoom-close" onClick={() => setZoom(null)} aria-label="关闭">×</button><div className="zoom-image-wrap"><img src={asset(zoom)} alt={figureNotes[zoom].title} /></div><div className="zoom-text"><span>TEXTBOOK VISUAL</span><h2>{figureNotes[zoom].title}</h2><p>{figureNotes[zoom].plain}</p></div></div></div>}
+
+    {showAccountModal && (
+      <AccountModal
+        user={cloudUser}
+        status={syncStatus}
+        lastSyncedAt={lastSyncedAt}
+        lastError={lastSyncError}
+        onClose={() => setShowAccountModal(false)}
+        onAuthComplete={hydrateUserCloud}
+        onForceSync={async () => {
+          await englishApi.forcePushToCloud();
+          await cloudSync.push408Mastered([...mastered]);
+        }}
+        onLogout={async () => {
+          await cloudSync.logout();
+          englishApi.switchToGuestMode();
+          setMastered(
+            new Set(
+              Object.keys(localStorage)
+                .filter((k) => k.startsWith('master-') && localStorage.getItem(k) === '1')
+                .map((k) => k.slice(7))
+            )
+          );
+        }}
+      />
+    )}
   </div>;
 }
 

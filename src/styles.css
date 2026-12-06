@@ -17,3 +17,39 @@
 .question-prompt{white-space:pre-wrap}.choice-button{display:flex;align-items:flex-start;gap:9px;width:100%;min-height:42px;padding:10px 12px;border:1px solid transparent;border-radius:6px;background:#f0eee6;color:#526358;text-align:left;font:inherit;font-size:12px;line-height:1.6;cursor:pointer;transition:background .18s,border-color .18s,transform .18s}.choice-button:hover{background:#e9eee5;transform:translateY(-1px)}.choice-button>span:first-child{flex:0 0 19px;color:#58725c;font-weight:700}.choice-button>span:nth-child(2){flex:1}.choice-button>i{font-style:normal;font-weight:700}.choice-button.selected{border-color:#93ad94;background:#e8f0e5}.choice-button.correct{border-color:#9cbea0;background:#eaf4e9;color:#3e7045}.choice-button.incorrect{border-color:#d9a29a;background:#fbefec;color:#98574f}.choice-submit-row{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:11px}.choice-submit,.choice-reset{border:1px solid #d9e2d7;border-radius:5px;padding:8px 11px;background:#f4f6f0;color:#506a54;font-size:11px;cursor:pointer}.choice-submit{background:#365e4d;color:#fff;border-color:#365e4d}.choice-submit:disabled{opacity:.5;cursor:default}.choice-result,.choice-answer-text{margin:0;color:#607461;font-size:11px}.choice-result.is-correct{color:#387044}.choice-result.is-wrong{color:#9a5a51}.choice-reset{background:transparent}
 .knowledge-card{display:flex;flex-direction:column}.knowledge-card .figure-button{display:block;width:100%;height:auto;min-height:0;padding:18px 22px 14px;background:#fff;border-bottom:1px solid #ece9e1}.knowledge-card .figure-button img{display:block;width:100%;height:auto;max-height:none;object-fit:contain}.knowledge-card .knowledge-copy{padding:17px 21px 20px;background:#fbfaf6}.knowledge-card .knowledge-copy h4{font-size:15px}.knowledge-card .figure-caption,.knowledge-card .plain-talk{font-size:12px;line-height:1.85}.knowledge-card .plain-talk{margin-top:12px;padding:12px 14px}.knowledge-card .plain-talk b{font-size:11px}
 @media(max-width:580px){.text-question-panel{padding:11px 12px}.text-question-panel>p{font-size:12px}.text-question-choices{grid-template-columns:1fr;gap:5px}.choice-button{min-height:39px;padding:8px 9px;font-size:11px}.choice-submit-row{align-items:flex-start}.choice-result,.choice-answer-text{flex-basis:100%;line-height:1.6}.related-lab-link{gap:7px;padding:9px;font-size:10px}.knowledge-card .figure-button{padding:12px 10px 10px}.knowledge-card .knowledge-copy{padding:13px}.knowledge-card .knowledge-copy h4{font-size:14px}.knowledge-card .figure-caption,.knowledge-card .plain-talk{font-size:11px}.knowledge-card .plain-talk{padding:10px}}
+
+/* Cloud Account Sync Button & Modal (Cloudflare D1) */
+.cloud-account-btn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:99px;border:1px solid #d5d0c4;background:#fffdfa;color:#3d4e46;font-size:12px;font-weight:600;letter-spacing:0;transition:all .16s ease;white-space:nowrap}
+.cloud-account-btn:hover{border-color:#315b4d;background:#f3f7f4;color:#244539}
+.cloud-account-btn.signed-in{border-color:#b5ccb9;background:#edf5ee;color:#254b3c}
+.cloud-dot{width:7px;height:7px;border-radius:50%;background:#a8a499;flex-shrink:0}
+.cloud-dot.synced,.cloud-dot.idle{background:#2d7a53}
+.cloud-dot.syncing{background:#c58a2b;box-shadow:0 0 0 3px rgba(197,138,43,.22)}
+.cloud-dot.error{background:#b5392d}
+.cloud-modal-backdrop{position:fixed;inset:0;z-index:220;background:rgba(24,20,14,.52);backdrop-filter:blur(3px);display:grid;place-items:center;padding:18px}
+.cloud-modal-card{width:min(100%,440px);background:#fcf9f2;border:1.5px solid #d5cab5;border-radius:14px;padding:22px 24px;box-shadow:0 22px 54px rgba(24,18,10,.26);color:#221c16}
+.cloud-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.cloud-modal-eyebrow{font-size:10px;letter-spacing:.14em;color:#8c6522;font-weight:700;margin-bottom:3px}
+.cloud-modal-head h3{margin:0;font-size:19px;color:#221c16}
+.cloud-close-btn{border:1px solid #d7cebe;background:#fff;color:#5d5347;width:30px;height:30px;border-radius:8px;font-size:18px;line-height:1}
+.cloud-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#efe9db;padding:4px;border-radius:9px;margin-bottom:12px}
+.cloud-tabs button{border:0;background:transparent;padding:8px;border-radius:6px;font-size:13px;font-weight:600;color:#625749}
+.cloud-tabs button.active{background:#1f3652;color:#fcf9f2}
+.cloud-hint{margin:0 0 14px;font-size:12.5px;line-height:1.65;color:#5a5044}
+.cloud-form{display:flex;flex-direction:column}
+.cloud-field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;font-size:12.5px;font-weight:600;color:#4a4137}
+.cloud-field input{height:38px;padding:0 12px;border-radius:8px;border:1px solid #cfc4b0;background:#fffefb;color:#221c16;font-size:14px;outline:none}
+.cloud-field input:focus{border-color:#1f3652;box-shadow:0 0 0 3px rgba(31,54,82,.12)}
+.cloud-checkbox{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#53493e;margin:2px 0 14px;cursor:pointer}
+.cloud-checkbox input{margin-top:2px}
+.cloud-error{margin-bottom:12px;padding:8px 11px;border-radius:8px;background:#faeae7;border:1px solid rgba(165,51,40,.3);color:#8f271d;font-size:12.5px}
+.cloud-btn-primary{border:0;border-radius:9px;padding:10px 16px;background:#1f3652;color:#fcf9f2;font-size:13.5px;font-weight:600}
+.cloud-btn-primary:hover{background:#29476b}
+.cloud-btn-primary:disabled{opacity:.6}
+.cloud-btn-danger{border:1px solid rgba(165,51,40,.35);border-radius:9px;padding:10px 14px;background:#fff;color:#a53328;font-size:13px;font-weight:600}
+.cloud-btn-danger:hover{background:#faeae7}
+.cloud-submit{width:100%}
+.cloud-status-box{padding:11px 13px;border-radius:9px;background:#edf5ee;border:1px solid #c3d9c6;color:#23493a;font-size:13px;margin-bottom:12px}
+.cloud-status-time{font-size:11.5px;color:#4d6b5c;margin-top:4px}
+.cloud-actions-row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+@media(max-width:580px){.brandline{flex-wrap:wrap}.cloud-account-btn{margin-left:0;font-size:11px;padding:5px 10px}}

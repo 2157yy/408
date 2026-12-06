@@ -1,0 +1,435 @@
+/**
+ * Cloudflare Pages Functions API for Multi-User Auth & D1 Cloud Sync
+ * Routes under /api/*:
+ *   GET  /api/health
+ *   GET  /api/auth/me
+ *   POST /api/auth/register
+ *   POST /api/auth/login
+ *   POST /api/auth/logout
+ *   GET  /api/sync/english
+ *   PUT  /api/sync/english
+ *   GET  /api/sync/408
+ *   PUT  /api/sync/408
+ */
+
+interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  run(): Promise<{ success: boolean; meta: Record<string, unknown> }>;
+}
+
+interface D1Database {
+  prepare(query: string): D1PreparedStatement;
+}
+
+interface Env {
+  DB: D1Database;
+}
+
+interface PagesContext {
+  request: Request;
+  env: Env;
+  params: { route?: string | string[] };
+}
+
+interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+interface UserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  password_hash: string;
+  password_salt: string;
+}
+
+interface SessionUserRow {
+  user_id: string;
+  username: string;
+  display_name: string;
+  expires_at: string;
+}
+
+const SESSION_COOKIE = 'kaoyan_session';
+const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 90; // 90 days
+const MAX_ENGLISH_STATE_BYTES = 900_000;
+const MAX_408_STATE_BYTES = 100_000;
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function fromHex(hex: string): Uint8Array<ArrayBuffer> {
+  const arr = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let i = 0; i < arr.length; i++) {
+    arr[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return arr;
+}
+
+function randomHex(byteLen: number): string {
+  const buf = new Uint8Array(byteLen);
+  crypto.getRandomValues(buf);
+  return toHex(buf);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return toHex(new Uint8Array(digest));
+}
+
+async function hashPassword(password: string, saltHex: string): Promise<string> {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: fromHex(saltHex),
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return toHex(new Uint8Array(bits));
+}
+
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const subtle = crypto.subtle as SubtleCrypto & {
+    timingSafeEqual?: (x: ArrayBuffer | ArrayBufferView, y: ArrayBuffer | ArrayBufferView) => boolean;
+  };
+  if (typeof subtle.timingSafeEqual === 'function') {
+    return subtle.timingSafeEqual(ha, hb);
+  }
+  const va = new Uint8Array(ha);
+  const vb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < va.length; i++) diff |= va[i] ^ vb[i];
+  return diff === 0;
+}
+
+function getCookie(request: Request, name: string): string | null {
+  const header = request.headers.get('Cookie');
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return null;
+}
+
+function buildSessionCookie(request: Request, token: string, maxAgeSec: number): string {
+  const isHttps = new URL(request.url).protocol === 'https:';
+  const attrs = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) attrs.push('Secure');
+  return attrs.join('; ');
+}
+
+function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...(extraHeaders || {}),
+    },
+  });
+}
+
+async function readBoundedJson<T>(request: Request, maxBytes: number): Promise<T> {
+  const contentLen = request.headers.get('Content-Length');
+  if (contentLen && Number(contentLen) > maxBytes) {
+    throw new HttpError(413, '同步数据体积超出限制');
+  }
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    throw new HttpError(413, '同步数据体积超出限制');
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HttpError(400, '请求 JSON 格式无效');
+  }
+}
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function resolveSessionUser(request: Request, db: D1Database): Promise<AuthUser | null> {
+  const token = getCookie(request, SESSION_COOKIE);
+  if (!token || token.length < 32) return null;
+  const tokenHash = await sha256Hex(token);
+  const row = await db
+    .prepare(
+      `SELECT s.user_id, s.expires_at, u.username, u.display_name
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?`
+    )
+    .bind(tokenHash)
+    .first<SessionUserRow>();
+
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+    return null;
+  }
+  return {
+    id: row.user_id,
+    username: row.username,
+    displayName: row.display_name,
+  };
+}
+
+async function createSession(request: Request, db: D1Database, userId: string): Promise<string> {
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  const now = new Date();
+  const expires = new Date(now.getTime() + SESSION_MAX_AGE_SEC * 1000);
+  await db
+    .prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .bind(tokenHash, userId, now.toISOString(), expires.toISOString())
+    .run();
+  return buildSessionCookie(request, token, SESSION_MAX_AGE_SEC);
+}
+
+function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function validateCredentials(usernameRaw: string, password: string): { username: string; displayName: string } {
+  const displayName = (usernameRaw || '').trim();
+  const username = normalizeUsername(displayName);
+  if (username.length < 2 || username.length > 24) {
+    throw new HttpError(400, '账号长度需在 2–24 个字符之间');
+  }
+  if (!/^[\u4e00-\u9fa5a-z0-9_.-]+$/i.test(displayName)) {
+    throw new HttpError(400, '账号仅支持中文、字母、数字及 _ . -');
+  }
+  if (!password || password.length < 6 || password.length > 128) {
+    throw new HttpError(400, '密码长度需在 6–128 位之间');
+  }
+  return { username, displayName };
+}
+
+export async function onRequest(context: PagesContext): Promise<Response> {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const route = url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '');
+  const method = request.method.toUpperCase();
+
+  try {
+    if (!env.DB) {
+      return jsonResponse({ error: '云端数据库尚未绑定，请先绑定 D1 数据库 DB' }, 503);
+    }
+
+    // 1. Health check
+    if (route === 'health' && method === 'GET') {
+      const ping = await env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
+      return jsonResponse({ ok: ping?.ok === 1, database: 'kaoyan-408-db' });
+    }
+
+    // 2. Auth: current user
+    if (route === 'auth/me' && method === 'GET') {
+      const user = await resolveSessionUser(request, env.DB);
+      return jsonResponse({ user });
+    }
+
+    // 3. Auth: register
+    if (route === 'auth/register' && method === 'POST') {
+      const body = await readBoundedJson<{ username?: string; password?: string }>(request, 4096);
+      const { username, displayName } = validateCredentials(body.username || '', body.password || '');
+
+      const existing = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first<{ id: string }>();
+      if (existing) {
+        throw new HttpError(409, '该账号已被注册，请直接登录或换一个账号名');
+      }
+
+      const userId = crypto.randomUUID();
+      const salt = randomHex(16);
+      const hash = await hashPassword(body.password || '', salt);
+      const now = new Date().toISOString();
+
+      await env.DB.prepare(
+        'INSERT INTO users (id, username, display_name, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+        .bind(userId, username, displayName, hash, salt, now)
+        .run();
+
+      const cookie = await createSession(request, env.DB, userId);
+      return jsonResponse(
+        { user: { id: userId, username, displayName } },
+        201,
+        { 'Set-Cookie': cookie }
+      );
+    }
+
+    // 4. Auth: login
+    if (route === 'auth/login' && method === 'POST') {
+      const body = await readBoundedJson<{ username?: string; password?: string }>(request, 4096);
+      const username = normalizeUsername(body.username || '');
+      const password = body.password || '';
+      if (!username || !password) {
+        throw new HttpError(400, '请输入账号和密码');
+      }
+
+      const row = await env.DB.prepare(
+        'SELECT id, username, display_name, password_hash, password_salt FROM users WHERE username = ?'
+      )
+        .bind(username)
+        .first<UserRow>();
+
+      if (!row) {
+        throw new HttpError(401, '账号或密码不正确');
+      }
+
+      const candidateHash = await hashPassword(password, row.password_salt);
+      const ok = await constantTimeEqual(candidateHash, row.password_hash);
+      if (!ok) {
+        throw new HttpError(401, '账号或密码不正确');
+      }
+
+      const cookie = await createSession(request, env.DB, row.id);
+      return jsonResponse(
+        { user: { id: row.id, username: row.username, displayName: row.display_name } },
+        200,
+        { 'Set-Cookie': cookie }
+      );
+    }
+
+    // 5. Auth: logout
+    if (route === 'auth/logout' && method === 'POST') {
+      const token = getCookie(request, SESSION_COOKIE);
+      if (token) {
+        const tokenHash = await sha256Hex(token);
+        await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+      }
+      return jsonResponse(
+        { ok: true },
+        200,
+        { 'Set-Cookie': buildSessionCookie(request, '', 0) }
+      );
+    }
+
+    // 6. Sync English state (vocab, sentences, drafts, attempts, questionLogs, aiReports, referenceChecks)
+    if (route === 'sync/english') {
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) throw new HttpError(401, '请先登录账号');
+
+      if (method === 'GET') {
+        const row = await env.DB.prepare(
+          'SELECT state_json, updated_at, revision FROM user_english_state WHERE user_id = ?'
+        )
+          .bind(user.id)
+          .first<{ state_json: string; updated_at: string; revision: number }>();
+
+        if (!row) {
+          return jsonResponse({ state: null, updatedAt: null, revision: 0 });
+        }
+        return jsonResponse({
+          state: JSON.parse(row.state_json),
+          updatedAt: row.updated_at,
+          revision: row.revision,
+        });
+      }
+
+      if (method === 'PUT') {
+        const body = await readBoundedJson<{ state?: unknown }>(request, MAX_ENGLISH_STATE_BYTES);
+        if (!body.state || typeof body.state !== 'object') {
+          throw new HttpError(400, '缺少有效的英语同步数据');
+        }
+        const stateStr = JSON.stringify(body.state);
+        if (new TextEncoder().encode(stateStr).byteLength > MAX_ENGLISH_STATE_BYTES) {
+          throw new HttpError(413, '数据体积超过云端上限');
+        }
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO user_english_state (user_id, state_json, updated_at, revision)
+           VALUES (?, ?, ?, 1)
+           ON CONFLICT(user_id) DO UPDATE SET
+             state_json = excluded.state_json,
+             updated_at = excluded.updated_at,
+             revision = user_english_state.revision + 1`
+        )
+          .bind(user.id, stateStr, now)
+          .run();
+
+        const meta = await env.DB.prepare('SELECT revision, updated_at FROM user_english_state WHERE user_id = ?')
+          .bind(user.id)
+          .first<{ revision: number; updated_at: string }>();
+
+        return jsonResponse({ ok: true, updatedAt: meta?.updated_at || now, revision: meta?.revision || 1 });
+      }
+    }
+
+    // 7. Sync 408 mastered questions
+    if (route === 'sync/408') {
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) throw new HttpError(401, '请先登录账号');
+
+      if (method === 'GET') {
+        const row = await env.DB.prepare('SELECT mastered_json, updated_at FROM user_408_state WHERE user_id = ?')
+          .bind(user.id)
+          .first<{ mastered_json: string; updated_at: string }>();
+        return jsonResponse({
+          mastered: row ? (JSON.parse(row.mastered_json) as string[]) : null,
+          updatedAt: row?.updated_at || null,
+        });
+      }
+
+      if (method === 'PUT') {
+        const body = await readBoundedJson<{ mastered?: unknown }>(request, MAX_408_STATE_BYTES);
+        if (!Array.isArray(body.mastered)) {
+          throw new HttpError(400, 'mastered 必须是题号数组');
+        }
+        const cleanList = body.mastered.filter((x): x is string => typeof x === 'string').slice(0, 2000);
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO user_408_state (user_id, mastered_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             mastered_json = excluded.mastered_json,
+             updated_at = excluded.updated_at`
+        )
+          .bind(user.id, JSON.stringify(cleanList), now)
+          .run();
+        return jsonResponse({ ok: true, updatedAt: now });
+      }
+    }
+
+    return jsonResponse({ error: 'Not Found' }, 404);
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return jsonResponse({ error: err.message }, err.status);
+    }
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    console.error(JSON.stringify({ level: 'error', route, method, message }));
+    return jsonResponse({ error: '服务器内部错误，请稍后重试' }, 500);
+  }
+}

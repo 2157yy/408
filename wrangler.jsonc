@@ -1,0 +1,12 @@
+{
+  "name": "408",
+  "compatibility_date": "2026-12-06",
+  "pages_build_output_dir": "./dist",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kaoyan-408-db",
+      "database_id": "62ca0df1-9565-422f-937c-5fd5d64098ee"
+    }
+  ]
+}

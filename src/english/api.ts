@@ -5,6 +5,7 @@
  *   and reference checks in browser localStorage with JSON export/import backup support.
  */
 
+import { cloudSync, type CloudUser } from '../cloudSync';
 import { computeAnalytics, generateAIDiagnosticReport } from './aiEngine';
 import { analyzeSentence } from './sentenceAnalyzer';
 import type {
@@ -25,7 +26,8 @@ import type {
   VocabItem,
 } from './types';
 
-const STORAGE_KEY = 'kaoyan-english2-library-v1';
+const LEGACY_STORAGE_KEY = 'kaoyan-english2-library-v1';
+const GUEST_STORAGE_KEY = 'kaoyan-english2-guest-v1';
 
 const DEFAULT_STORE: UserStore = {
   version: 1,
@@ -89,44 +91,197 @@ const IRREGULAR_LEMMAS: Record<string, string> = {
   feet: 'foot', teeth: 'tooth', lives: 'life',
 };
 
+let activeUserId: string | null = null;
 let storeCache: UserStore | null = null;
+let syncTimer: number | null = null;
+let pendingDirty = false;
 let examsPromise: Promise<{ exams: ExamPaper[]; byYear: Record<number, ExamPaper> }> | null = null;
 let dictPromise: Promise<{ entries: Record<string, DictEntryRaw>; inflections: Record<string, string> }> | null = null;
 let refPromise: Promise<KaoyanReference> | null = null;
 
+function currentStorageKey(): string {
+  return activeUserId ? `kaoyan-english2-user-${activeUserId}` : GUEST_STORAGE_KEY;
+}
+
+function normalizeStore(parsed: Partial<UserStore> | null | undefined): UserStore {
+  if (!parsed || typeof parsed !== 'object') return structuredClone(DEFAULT_STORE);
+  return {
+    ...DEFAULT_STORE,
+    ...parsed,
+    settings: { ...DEFAULT_STORE.settings, ...(parsed.settings || {}) },
+    drafts: parsed.drafts || {},
+    unlockedTranslations: parsed.unlockedTranslations || {},
+    attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
+    questionLogs: Array.isArray(parsed.questionLogs) ? parsed.questionLogs : [],
+    vocab: parsed.vocab || {},
+    sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
+    aiReports: Array.isArray(parsed.aiReports) ? parsed.aiReports : [],
+    referenceChecks: parsed.referenceChecks || {},
+  };
+}
+
+function readRawKey(key: string): UserStore | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return normalizeStore(JSON.parse(raw) as Partial<UserStore>);
+  } catch {
+    return null;
+  }
+}
+
+function hasAnyUserData(s: UserStore): boolean {
+  return (
+    Object.keys(s.vocab || {}).length > 0 ||
+    (s.sentences || []).length > 0 ||
+    (s.attempts || []).length > 0 ||
+    (s.questionLogs || []).length > 0 ||
+    Object.values(s.drafts || {}).some((d) => Object.keys(d.answers || {}).length > 0) ||
+    Object.keys(s.referenceChecks || {}).length > 0
+  );
+}
+
+function mergeStores(base: UserStore, incoming: UserStore): UserStore {
+  const out = structuredClone(base);
+
+  for (const [word, inc] of Object.entries(incoming.vocab || {})) {
+    const ex = out.vocab[word];
+    if (!ex) {
+      out.vocab[word] = structuredClone(inc);
+    } else {
+      const rank = { new: 0, learning: 1, mastered: 2 } as const;
+      ex.mastery = rank[inc.mastery] > rank[ex.mastery] ? inc.mastery : ex.mastery;
+      ex.starred = ex.starred || inc.starred;
+      ex.clickCount = Math.max(ex.clickCount || 1, inc.clickCount || 1);
+      ex.reviewCount = Math.max(ex.reviewCount || 0, inc.reviewCount || 0);
+      if (!ex.note && inc.note) ex.note = inc.note;
+      for (const ctx of inc.contexts || []) {
+        if (!ex.contexts.some((c) => c.year === ctx.year && c.sentence === ctx.sentence)) {
+          ex.contexts.push(ctx);
+        }
+      }
+      ex.contexts = ex.contexts.slice(0, 8);
+    }
+  }
+
+  for (const s of incoming.sentences || []) {
+    if (!out.sentences.some((x) => x.sentence === s.sentence && x.year === s.year)) {
+      out.sentences.push(structuredClone(s));
+    }
+  }
+
+  const attIds = new Set(out.attempts.map((a) => a.id));
+  for (const a of incoming.attempts || []) {
+    if (!attIds.has(a.id)) {
+      out.attempts.push(structuredClone(a));
+      attIds.add(a.id);
+    }
+  }
+  out.attempts.sort((a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
+
+  const qlIds = new Set(out.questionLogs.map((q) => q.id));
+  for (const q of incoming.questionLogs || []) {
+    if (!qlIds.has(q.id)) {
+      out.questionLogs.push(structuredClone(q));
+      qlIds.add(q.id);
+    }
+  }
+
+  for (const [yr, scopes] of Object.entries(incoming.unlockedTranslations || {})) {
+    out.unlockedTranslations[yr] = [...new Set([...(out.unlockedTranslations[yr] || []), ...scopes])];
+  }
+
+  for (const [yr, dr] of Object.entries(incoming.drafts || {})) {
+    const ex = out.drafts[yr];
+    if (!ex) {
+      out.drafts[yr] = structuredClone(dr);
+    } else {
+      ex.answers = { ...(dr.answers || {}), ...(ex.answers || {}) };
+      ex.submittedScopes = { ...(dr.submittedScopes || {}), ...(ex.submittedScopes || {}) };
+      ex.elapsedSeconds = Math.max(ex.elapsedSeconds || 0, dr.elapsedSeconds || 0);
+    }
+  }
+
+  const repIds = new Set(out.aiReports.map((r) => r.id));
+  for (const r of incoming.aiReports || []) {
+    if (!repIds.has(r.id)) {
+      out.aiReports.push(structuredClone(r));
+      repIds.add(r.id);
+    }
+  }
+  out.aiReports.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  out.aiReports = out.aiReports.slice(0, 50);
+
+  out.referenceChecks = { ...(incoming.referenceChecks || {}), ...(out.referenceChecks || {}) };
+  return out;
+}
+
 function getStore(): UserStore {
   if (storeCache) return storeCache;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<UserStore>;
-      storeCache = {
-        ...DEFAULT_STORE,
-        ...parsed,
-        settings: { ...DEFAULT_STORE.settings, ...(parsed.settings || {}) },
-      };
+  const key = currentStorageKey();
+  const existing = readRawKey(key);
+  if (existing) {
+    storeCache = existing;
+    return storeCache;
+  }
+  if (!activeUserId) {
+    const legacy = readRawKey(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      storeCache = legacy;
+      try {
+        localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(legacy));
+      } catch {
+        // ignore
+      }
       return storeCache;
     }
-  } catch {
-    // ignore storage parse failure
   }
   storeCache = structuredClone(DEFAULT_STORE);
   return storeCache;
 }
 
-function saveStore(next: UserStore) {
-  storeCache = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // ignore quota error gracefully
+function scheduleCloudPush(immediate = false) {
+  if (!activeUserId || !cloudSync.user) return;
+  pendingDirty = true;
+  if (syncTimer) {
+    window.clearTimeout(syncTimer);
+    syncTimer = null;
+  }
+  const run = () => {
+    if (!activeUserId || !cloudSync.user || !storeCache) return;
+    pendingDirty = false;
+    void cloudSync.pushEnglishState(storeCache);
+  };
+  if (immediate) {
+    run();
+  } else {
+    syncTimer = window.setTimeout(run, 650);
   }
 }
 
-function updateStore<T>(mutator: (store: UserStore) => T): T {
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (pendingDirty && activeUserId && cloudSync.user && storeCache) {
+      pendingDirty = false;
+      void cloudSync.pushEnglishState(storeCache, true);
+    }
+  });
+}
+
+function saveStore(next: UserStore, immediateCloud = false) {
+  storeCache = next;
+  try {
+    localStorage.setItem(currentStorageKey(), JSON.stringify(next));
+  } catch {
+    // ignore quota error gracefully
+  }
+  scheduleCloudPush(immediateCloud);
+}
+
+function updateStore<T>(mutator: (store: UserStore) => T, immediateCloud = false): T {
   const store = getStore();
   const result = mutator(store);
-  saveStore(store);
+  saveStore(store, immediateCloud);
   return result;
 }
 
@@ -711,7 +866,7 @@ export const api = {
     updateStore((store) => {
       store.aiReports.unshift(aiReport);
       store.aiReports = store.aiReports.slice(0, 50);
-    });
+    }, true);
 
     return { attempt: attemptRecord, unlockedScopes, aiReport };
   },
@@ -823,11 +978,72 @@ export const api = {
   importBackup(jsonStr: string): void {
     const parsed = JSON.parse(jsonStr) as Partial<UserStore>;
     if (!parsed || typeof parsed !== 'object') throw new Error('无效的备份文件');
-    const merged: UserStore = {
-      ...DEFAULT_STORE,
-      ...parsed,
-      settings: { ...DEFAULT_STORE.settings, ...(parsed.settings || {}) },
-    };
-    saveStore(merged);
+    const merged = normalizeStore(parsed);
+    saveStore(merged, true);
+  },
+
+  async syncWithCloudUser(user: CloudUser, mergeGuest = false): Promise<void> {
+    const guestSnapshot = mergeGuest ? (readRawKey(GUEST_STORAGE_KEY) || readRawKey(LEGACY_STORAGE_KEY)) : null;
+    activeUserId = user.id;
+    storeCache = null;
+
+    cloudSync.setStatus('syncing', { lastError: null });
+    try {
+      const { state: cloudRaw, updatedAt } = await cloudSync.fetchEnglishState();
+      const cloudStore = cloudRaw ? normalizeStore(cloudRaw as Partial<UserStore>) : null;
+      const localCachedUser = readRawKey(currentStorageKey());
+
+      let finalStore: UserStore;
+      let shouldPush = false;
+
+      if (cloudStore) {
+        finalStore = localCachedUser ? mergeStores(cloudStore, localCachedUser) : cloudStore;
+        if (localCachedUser && hasAnyUserData(localCachedUser)) shouldPush = true;
+      } else if (localCachedUser && hasAnyUserData(localCachedUser)) {
+        finalStore = localCachedUser;
+        shouldPush = true;
+      } else {
+        finalStore = structuredClone(DEFAULT_STORE);
+      }
+
+      if (mergeGuest && guestSnapshot && hasAnyUserData(guestSnapshot)) {
+        finalStore = mergeStores(finalStore, guestSnapshot);
+        shouldPush = true;
+      }
+
+      storeCache = finalStore;
+      try {
+        localStorage.setItem(currentStorageKey(), JSON.stringify(finalStore));
+      } catch {
+        // ignore
+      }
+
+      if (shouldPush || !cloudStore) {
+        await cloudSync.pushEnglishState(finalStore);
+      } else {
+        cloudSync.setStatus('synced', { lastSyncedAt: updatedAt || new Date().toISOString(), lastError: null });
+      }
+      window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+    } catch (err) {
+      cloudSync.setStatus('error', { lastError: err instanceof Error ? err.message : '云端拉取失败' });
+      storeCache = readRawKey(currentStorageKey()) || structuredClone(DEFAULT_STORE);
+      window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+    }
+  },
+
+  async forcePushToCloud(): Promise<void> {
+    if (!activeUserId || !cloudSync.user) return;
+    await cloudSync.pushEnglishState(getStore());
+  },
+
+  switchToGuestMode(): void {
+    if (syncTimer) {
+      window.clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    pendingDirty = false;
+    activeUserId = null;
+    storeCache = null;
+    window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
   },
 };

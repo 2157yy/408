@@ -49,6 +49,7 @@ export function EnglishStudio() {
   });
   const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [syncEpoch, setSyncEpoch] = useState(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -70,6 +71,12 @@ export function EnglishStudio() {
 
   useEffect(() => {
     refreshLibrary();
+    const onCloudUpdated = () => {
+      setSyncEpoch((n) => n + 1);
+      refreshLibrary();
+    };
+    window.addEventListener('kaoyan-cloud-updated', onCloudUpdated);
+    return () => window.removeEventListener('kaoyan-cloud-updated', onCloudUpdated);
   }, [refreshLibrary]);
 
   useEffect(() => {
@@ -115,6 +122,7 @@ export function EnglishStudio() {
 
           {route.view === 'exam' && (
             <ExamView
+              key={`${route.year}-${syncEpoch}`}
               year={route.year}
               onBack={() => navigate({ view: 'home' })}
               onOpenAILog={() => navigate({ view: 'ai-log' })}
@@ -125,6 +133,7 @@ export function EnglishStudio() {
 
           {route.view === 'vocab' && (
             <VocabBookView
+              key={`vocab-${syncEpoch}`}
               onBack={() => navigate({ view: 'home' })}
               onOpenExam={(y) => navigate({ view: 'exam', year: y })}
               onToast={showToast}
@@ -134,6 +143,7 @@ export function EnglishStudio() {
 
           {route.view === 'sentences' && (
             <SentenceBookView
+              key={`sent-${syncEpoch}`}
               onBack={() => navigate({ view: 'home' })}
               onOpenExam={(y) => navigate({ view: 'exam', year: y })}
               onToast={showToast}
@@ -143,6 +153,7 @@ export function EnglishStudio() {
 
           {route.view === 'ai-log' && (
             <AILogView
+              key={`ai-${syncEpoch}`}
               onBack={() => navigate({ view: 'home' })}
               onOpenExam={(y) => navigate({ view: 'exam', year: y })}
               onOpenSettings={() => setShowSettings(true)}
@@ -152,7 +163,7 @@ export function EnglishStudio() {
           )}
 
           {route.view === 'reference' && (
-            <ReferenceBookView onBack={() => navigate({ view: 'home' })} />
+            <ReferenceBookView key={`ref-${syncEpoch}`} onBack={() => navigate({ view: 'home' })} />
           )}
 
           {showSettings && (
