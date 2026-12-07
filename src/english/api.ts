@@ -91,15 +91,35 @@ const IRREGULAR_LEMMAS: Record<string, string> = {
   feet: 'foot', teeth: 'tooth', lives: 'life',
 };
 
+interface ExamIndexItem {
+  year: number;
+  title: string;
+  clozeTitle: string;
+  summaryTopics: string[];
+  partBType: 'matching' | 'subheading';
+  chartTitle: string;
+  pdfUrl: string;
+}
+
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 let activeUserId: string | null = null;
 let storeCache: UserStore | null = null;
 let syncTimer: number | null = null;
 let pendingDirty = false;
+let pushInFlight = false;
+let repushNeeded = false;
+let activeExamLock = false;
 let lastKnownRevision = 0;
 let lastPullTime = 0;
 let pullInFlight = false;
-let examsPromise: Promise<{ exams: ExamPaper[]; byYear: Record<number, ExamPaper> }> | null = null;
+let indexPromise: Promise<ExamIndexItem[]> | null = null;
+const examPromises = new Map<number, Promise<ExamPaper>>();
+let qHintsPromise: Promise<Record<string, Record<string, string>>> | null = null;
 let dictPromise: Promise<{ entries: Record<string, DictEntryRaw>; inflections: Record<string, string> }> | null = null;
+let dictCache: { entries: Record<string, DictEntryRaw>; inflections: Record<string, string> } | null = null;
 let refPromise: Promise<KaoyanReference> | null = null;
 
 function currentStorageKey(): string {
@@ -107,7 +127,7 @@ function currentStorageKey(): string {
 }
 
 function normalizeStore(parsed: Partial<UserStore> | null | undefined): UserStore {
-  if (!parsed || typeof parsed !== 'object') return structuredClone(DEFAULT_STORE);
+  if (!parsed || typeof parsed !== 'object') return deepClone(DEFAULT_STORE);
   return {
     ...DEFAULT_STORE,
     ...parsed,
@@ -145,12 +165,12 @@ function hasAnyUserData(s: UserStore): boolean {
 }
 
 function mergeStores(base: UserStore, incoming: UserStore): UserStore {
-  const out = structuredClone(base);
+  const out = deepClone(base);
 
   for (const [word, inc] of Object.entries(incoming.vocab || {})) {
     const ex = out.vocab[word];
     if (!ex) {
-      out.vocab[word] = structuredClone(inc);
+      out.vocab[word] = deepClone(inc);
     } else {
       const rank = { new: 0, learning: 1, mastered: 2 } as const;
       ex.mastery = rank[inc.mastery] > rank[ex.mastery] ? inc.mastery : ex.mastery;
@@ -169,14 +189,14 @@ function mergeStores(base: UserStore, incoming: UserStore): UserStore {
 
   for (const s of incoming.sentences || []) {
     if (!out.sentences.some((x) => x.sentence === s.sentence && x.year === s.year)) {
-      out.sentences.push(structuredClone(s));
+      out.sentences.push(deepClone(s));
     }
   }
 
   const attIds = new Set(out.attempts.map((a) => a.id));
   for (const a of incoming.attempts || []) {
     if (!attIds.has(a.id)) {
-      out.attempts.push(structuredClone(a));
+      out.attempts.push(deepClone(a));
       attIds.add(a.id);
     }
   }
@@ -185,7 +205,7 @@ function mergeStores(base: UserStore, incoming: UserStore): UserStore {
   const qlIds = new Set(out.questionLogs.map((q) => q.id));
   for (const q of incoming.questionLogs || []) {
     if (!qlIds.has(q.id)) {
-      out.questionLogs.push(structuredClone(q));
+      out.questionLogs.push(deepClone(q));
       qlIds.add(q.id);
     }
   }
@@ -197,7 +217,7 @@ function mergeStores(base: UserStore, incoming: UserStore): UserStore {
   for (const [yr, dr] of Object.entries(incoming.drafts || {})) {
     const ex = out.drafts[yr];
     if (!ex) {
-      out.drafts[yr] = structuredClone(dr);
+      out.drafts[yr] = deepClone(dr);
     } else {
       ex.answers = { ...(dr.answers || {}), ...(ex.answers || {}) };
       ex.submittedScopes = { ...(dr.submittedScopes || {}), ...(ex.submittedScopes || {}) };
@@ -208,7 +228,7 @@ function mergeStores(base: UserStore, incoming: UserStore): UserStore {
   const repIds = new Set(out.aiReports.map((r) => r.id));
   for (const r of incoming.aiReports || []) {
     if (!repIds.has(r.id)) {
-      out.aiReports.push(structuredClone(r));
+      out.aiReports.push(deepClone(r));
       repIds.add(r.id);
     }
   }
@@ -239,27 +259,43 @@ function getStore(): UserStore {
       return storeCache;
     }
   }
-  storeCache = structuredClone(DEFAULT_STORE);
+  storeCache = deepClone(DEFAULT_STORE);
   return storeCache;
 }
 
-async function pushWithConflictMerge(keepalive = false) {
+async function pushWithConflictMerge(keepalive = false): Promise<void> {
   if (!activeUserId || !cloudSync.user || !storeCache) return;
+  if (pushInFlight && !keepalive) {
+    repushNeeded = true;
+    return;
+  }
+  pushInFlight = true;
   pendingDirty = false;
-  const res = await cloudSync.pushEnglishState(storeCache, {
-    keepalive,
-    baseRevision: lastKnownRevision,
-  });
-  if (!res) return;
-  lastKnownRevision = res.revision;
-  if (res.merged && res.state) {
-    storeCache = normalizeStore(res.state as Partial<UserStore>);
-    try {
-      localStorage.setItem(currentStorageKey(), JSON.stringify(storeCache));
-    } catch {
-      // ignore
+  repushNeeded = false;
+  try {
+    const snapshot = storeCache;
+    const res = await cloudSync.pushEnglishState(snapshot, {
+      keepalive,
+      baseRevision: lastKnownRevision,
+    });
+    if (!res) return;
+    lastKnownRevision = res.revision;
+    if (res.merged && res.state) {
+      storeCache = normalizeStore(res.state as Partial<UserStore>);
+      try {
+        localStorage.setItem(currentStorageKey(), JSON.stringify(storeCache));
+      } catch {
+        // ignore
+      }
+      // Silent metadata refresh only — never unmount active ExamView!
+      window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
     }
-    window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+  } finally {
+    pushInFlight = false;
+    if (repushNeeded && !keepalive && activeUserId && cloudSync.user) {
+      repushNeeded = false;
+      void pushWithConflictMerge(false);
+    }
   }
 }
 
@@ -273,17 +309,19 @@ function scheduleCloudPush(immediate = false) {
   if (immediate) {
     void pushWithConflictMerge(false);
   } else {
+    // Batch rapid answer/word clicks into one quiet background sync (1.8s)
     syncTimer = window.setTimeout(() => {
       syncTimer = null;
       void pushWithConflictMerge(false);
-    }, 650);
+    }, 1800);
   }
 }
 
-async function pullLatestFromCloud(force = false) {
-  if (!activeUserId || !cloudSync.user || pullInFlight || pendingDirty) return;
+async function pullLatestFromCloud(force = false): Promise<boolean> {
+  if (!activeUserId || !cloudSync.user || pullInFlight || pushInFlight || pendingDirty) return false;
+  if (!force && activeExamLock) return false;
   const now = Date.now();
-  if (!force && now - lastPullTime < 5000) return;
+  if (!force && now - lastPullTime < 15000) return false;
   pullInFlight = true;
   lastPullTime = now;
   try {
@@ -299,9 +337,11 @@ async function pullLatestFromCloud(force = false) {
       }
       cloudSync.setStatus('synced', { lastSyncedAt: updatedAt || new Date().toISOString(), lastError: null });
       window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+      return true;
     }
+    return false;
   } catch {
-    // ignore silent background pull failure
+    return false;
   } finally {
     pullInFlight = false;
   }
@@ -309,55 +349,75 @@ async function pullLatestFromCloud(force = false) {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
+    if (syncTimer) {
+      window.clearTimeout(syncTimer);
+      syncTimer = null;
+    }
     if (pendingDirty && activeUserId && cloudSync.user && storeCache) {
       void pushWithConflictMerge(true);
     }
   });
-  window.addEventListener('focus', () => {
-    void pullLatestFromCloud(false);
-  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !activeExamLock) {
       void pullLatestFromCloud(false);
     }
   });
   window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !activeExamLock) {
       void pullLatestFromCloud(false);
     }
-  }, 30000);
+  }, 90000);
 }
 
-function saveStore(next: UserStore, immediateCloud = false) {
+function saveStore(next: UserStore, immediateCloud = false, skipCloud = false) {
   storeCache = next;
   try {
     localStorage.setItem(currentStorageKey(), JSON.stringify(next));
   } catch {
     // ignore quota error gracefully
   }
-  scheduleCloudPush(immediateCloud);
+  if (!skipCloud) scheduleCloudPush(immediateCloud);
 }
 
-function updateStore<T>(mutator: (store: UserStore) => T, immediateCloud = false): T {
+function updateStore<T>(mutator: (store: UserStore) => T, immediateCloud = false, skipCloud = false): T {
   const store = getStore();
   const result = mutator(store);
-  saveStore(store, immediateCloud);
+  saveStore(store, immediateCloud, skipCloud);
   return result;
 }
 
-function loadExams() {
-  if (!examsPromise) {
-    examsPromise = fetch('/english/data/exams.json')
-      .then((r) => {
-        if (!r.ok) throw new Error(`加载真题数据失败 (${r.status})`);
-        return r.json() as Promise<ExamPaper[]>;
-      })
-      .then((exams) => ({
-        exams,
-        byYear: Object.fromEntries(exams.map((e) => [e.year, e])) as Record<number, ExamPaper>,
-      }));
+function loadIndex(): Promise<ExamIndexItem[]> {
+  if (!indexPromise) {
+    indexPromise = fetch('/english/data/index.json').then((r) => {
+      if (!r.ok) throw new Error(`加载真题目录失败 (${r.status})`);
+      return r.json() as Promise<ExamIndexItem[]>;
+    });
   }
-  return examsPromise;
+  return indexPromise;
+}
+
+function loadExamByYear(year: number): Promise<ExamPaper> {
+  const existing = examPromises.get(year);
+  if (existing) return existing;
+  const promise = fetch(`/english/data/exams/${year}.json`).then((r) => {
+    if (!r.ok) {
+      examPromises.delete(year);
+      throw new Error(`加载 ${year} 年真题失败 (${r.status})`);
+    }
+    return r.json() as Promise<ExamPaper>;
+  });
+  examPromises.set(year, promise);
+  return promise;
+}
+
+function loadQHints(): Promise<Record<string, Record<string, string>>> {
+  if (!qHintsPromise) {
+    qHintsPromise = fetch('/english/data/q-hints.json').then((r) => {
+      if (!r.ok) throw new Error(`加载错因索引失败 (${r.status})`);
+      return r.json() as Promise<Record<string, Record<string, string>>>;
+    });
+  }
+  return qHintsPromise;
 }
 
 function loadDict() {
@@ -366,6 +426,10 @@ function loadDict() {
       .then((r) => {
         if (!r.ok) throw new Error(`加载考研词典失败 (${r.status})`);
         return r.json() as Promise<{ entries: Record<string, DictEntryRaw>; inflections: Record<string, string> }>;
+      })
+      .then((d) => {
+        dictCache = d;
+        return d;
       });
   }
   return dictPromise;
@@ -490,12 +554,16 @@ function getExamQuestionMap(exam: ExamPaper) {
 }
 
 export const api = {
-  async getLibrary(): Promise<{ exams: ExamShelfItem[]; summary: LibrarySummary }> {
-    const [{ exams, byYear }, dict] = await Promise.all([loadExams(), loadDict()]);
-    const store = getStore();
-    const analytics = computeAnalytics(store, byYear, dict.entries);
+  setExamActive(active: boolean): void {
+    activeExamLock = active;
+  },
 
-    const list: ExamShelfItem[] = exams.map((ex) => {
+  async getLibrary(): Promise<{ exams: ExamShelfItem[]; summary: LibrarySummary }> {
+    const indexList = await loadIndex();
+    const store = getStore();
+    const analytics = computeAnalytics(store, null, dictCache?.entries ?? null);
+
+    const list: ExamShelfItem[] = indexList.map((ex) => {
       const yrKey = String(ex.year);
       const draft = store.drafts[yrKey] || { answers: {}, elapsedSeconds: 0 };
       const yrAttempts = store.attempts.filter((a) => a.year === ex.year);
@@ -513,11 +581,11 @@ export const api = {
       return {
         year: ex.year,
         title: ex.title,
-        clozeTitle: ex.cloze.topicTitle,
+        clozeTitle: ex.clozeTitle,
         summaryTopics: ex.summaryTopics,
-        partBType: ex.readingPartB.type,
-        chartTitle: ex.writing.partB.chartTitle,
-        pdfUrl: `/english/pdfs/${ex.year}.pdf`,
+        partBType: ex.partBType,
+        chartTitle: ex.chartTitle,
+        pdfUrl: ex.pdfUrl || `/english/pdfs/${ex.year}.pdf`,
         stats: {
           draftAnswered,
           submittedUniqueCount: submittedQs.size,
@@ -558,22 +626,20 @@ export const api = {
     savedSentences: string[];
     savedVocabWords: string[];
   }> {
-    const { byYear } = await loadExams();
-    const exam = byYear[year];
-    if (!exam) throw new Error(`未找到 ${year} 年真题`);
-    // Warm up dictionary in background so first word click is instantaneous
-    loadDict().catch(() => {});
+    const exam = await loadExamByYear(year);
 
     const store = getStore();
     const yrKey = String(year);
-    const draft: ExamDraft = store.drafts[yrKey] || {
-      answers: {},
-      subjective: { translation: '', writingA: '', writingB: '' },
-      eliminated: {},
-      flagged: [],
-      elapsedSeconds: 0,
-      submittedScopes: {},
-    };
+    const draft: ExamDraft = deepClone(
+      store.drafts[yrKey] || {
+        answers: {},
+        subjective: { translation: '', writingA: '', writingB: '' },
+        eliminated: {},
+        flagged: [],
+        elapsedSeconds: 0,
+        submittedScopes: {},
+      }
+    );
 
     const attempts = store.attempts.filter((a) => a.year === year);
     if (draft.submittedScopes && Object.keys(draft.submittedScopes).length > 0) {
@@ -805,9 +871,15 @@ export const api = {
     year: number,
     payload: { scope: string; answers: Record<string, string>; elapsedSeconds: number }
   ): Promise<{ attempt: AttemptRecord; unlockedScopes: string[]; aiReport: AIReport }> {
-    const [{ byYear }, dict] = await Promise.all([loadExams(), loadDict()]);
-    const exam = byYear[year];
-    if (!exam) throw new Error('Exam not found');
+    // Cancel any pending debounced draft push so submit sends ONE clean single-flight sync
+    if (syncTimer) {
+      window.clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    const [exam, qHints] = await Promise.all([
+      loadExamByYear(year),
+      loadQHints().catch(() => null),
+    ]);
 
     const { scope = 'all', answers = {}, elapsedSeconds = 0 } = payload;
     const qMap = getExamQuestionMap(exam);
@@ -858,71 +930,77 @@ export const api = {
     let attemptRecord!: AttemptRecord;
     let unlockedScopes: string[] = [];
 
-    updateStore((store) => {
-      const prevRound = store.attempts.filter((a) => a.year === year && a.scope === scope).length;
-      attemptRecord = {
-        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        year,
-        scope,
-        scopeLabel: SCOPE_LABELS[scope] || scope,
-        round: prevRound + 1,
-        submittedAt: now,
-        elapsedSeconds,
-        totalQuestions: targetQNums.length,
-        answeredCount,
-        correctCount,
-        accuracy,
-        scoreEarned,
-        scorePossible,
-        details,
-      };
-      store.attempts.push(attemptRecord);
-
-      for (const d of details) {
-        store.questionLogs.push({
-          id: `ql-${Date.now()}-${year}-${d.questionNumber}-${Math.random().toString(36).slice(2, 5)}`,
-          attemptId: attemptRecord.id,
-          timestamp: now,
+    // Update local store WITHOUT pushing yet (wait until AI report is appended so we only push ONCE!)
+    updateStore(
+      (store) => {
+        const prevRound = store.attempts.filter((a) => a.year === year && a.scope === scope).length;
+        attemptRecord = {
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           year,
-          round: attemptRecord.round,
-          section: d.section,
-          questionNumber: d.questionNumber,
-          questionType: d.questionType,
-          userAnswer: d.userAnswer,
-          correctAnswer: d.correctAnswer,
-          isCorrect: d.isCorrect,
-        });
-      }
+          scope,
+          scopeLabel: SCOPE_LABELS[scope] || scope,
+          round: prevRound + 1,
+          submittedAt: now,
+          elapsedSeconds,
+          totalQuestions: targetQNums.length,
+          answeredCount,
+          correctCount,
+          accuracy,
+          scoreEarned,
+          scorePossible,
+          details,
+        };
+        store.attempts.push(attemptRecord);
 
-      const currentUnlocked = new Set(store.unlockedTranslations[yrKey] || []);
-      if (scope === 'all') {
-        ['cloze', 'text-1', 'text-2', 'text-3', 'text-4', 'partB', 'translation'].forEach((s) => currentUnlocked.add(s));
-      } else {
-        currentUnlocked.add(scope);
-      }
-      store.unlockedTranslations[yrKey] = [...currentUnlocked];
-      unlockedScopes = store.unlockedTranslations[yrKey];
-
-      const draft: ExamDraft = store.drafts[yrKey] || {
-        answers: {},
-        subjective: { translation: '', writingA: '', writingB: '' },
-        eliminated: {},
-        flagged: [],
-        elapsedSeconds: 0,
-        submittedScopes: {},
-      };
-      draft.answers = { ...draft.answers, ...answers };
-      draft.elapsedSeconds = elapsedSeconds;
-      draft.submittedScopes = { ...(draft.submittedScopes || {}), [scope]: attemptRecord.id };
-      if (scope === 'all') {
-        for (const s of ['cloze', 'text-1', 'text-2', 'text-3', 'text-4', 'partB']) {
-          draft.submittedScopes[s] = attemptRecord.id;
+        for (const d of details) {
+          store.questionLogs.push({
+            id: `ql-${Date.now()}-${year}-${d.questionNumber}-${Math.random().toString(36).slice(2, 5)}`,
+            attemptId: attemptRecord.id,
+            timestamp: now,
+            year,
+            round: attemptRecord.round,
+            section: d.section,
+            questionNumber: d.questionNumber,
+            questionType: d.questionType,
+            userAnswer: d.userAnswer,
+            correctAnswer: d.correctAnswer,
+            isCorrect: d.isCorrect,
+          });
         }
-      }
-      store.drafts[yrKey] = draft;
-    });
 
-    const aiReport = await generateAIDiagnosticReport(getStore(), byYear, dict.entries, attemptRecord);
+        const currentUnlocked = new Set(store.unlockedTranslations[yrKey] || []);
+        if (scope === 'all') {
+          ['cloze', 'text-1', 'text-2', 'text-3', 'text-4', 'partB', 'translation'].forEach((s) => currentUnlocked.add(s));
+        } else {
+          currentUnlocked.add(scope);
+        }
+        store.unlockedTranslations[yrKey] = [...currentUnlocked];
+        unlockedScopes = store.unlockedTranslations[yrKey];
+
+        const draft: ExamDraft = store.drafts[yrKey] || {
+          answers: {},
+          subjective: { translation: '', writingA: '', writingB: '' },
+          eliminated: {},
+          flagged: [],
+          elapsedSeconds: 0,
+          submittedScopes: {},
+        };
+        draft.answers = { ...draft.answers, ...answers };
+        draft.elapsedSeconds = elapsedSeconds;
+        draft.submittedScopes = { ...(draft.submittedScopes || {}), [scope]: attemptRecord.id };
+        if (scope === 'all') {
+          for (const s of ['cloze', 'text-1', 'text-2', 'text-3', 'text-4', 'partB']) {
+            draft.submittedScopes[s] = attemptRecord.id;
+          }
+        }
+        store.drafts[yrKey] = draft;
+      },
+      false,
+      true
+    );
+
+    const hintSource = qHints || { [year]: exam };
+    const aiReport = await generateAIDiagnosticReport(getStore(), hintSource, dictCache?.entries ?? null, attemptRecord);
     updateStore((store) => {
       store.aiReports.unshift(aiReport);
       store.aiReports = store.aiReports.slice(0, 50);
@@ -956,9 +1034,9 @@ export const api = {
     questionLogs: QuestionLogEntry[];
     settings: { targetScore: number; aiProvider: string; hasApiKey: boolean; aiModel: string };
   }> {
-    const [{ byYear }, dict] = await Promise.all([loadExams(), loadDict()]);
+    const qHints = await loadQHints().catch(() => null);
     const store = getStore();
-    const analytics = computeAnalytics(store, byYear, dict.entries);
+    const analytics = computeAnalytics(store, qHints, dictCache?.entries ?? null);
     return {
       analytics,
       reports: store.aiReports || [],
@@ -974,13 +1052,13 @@ export const api = {
   },
 
   async generateAILog(): Promise<{ report: AIReport; analytics: AnalyticsData }> {
-    const [{ byYear }, dict] = await Promise.all([loadExams(), loadDict()]);
-    const report = await generateAIDiagnosticReport(getStore(), byYear, dict.entries, null);
+    const qHints = await loadQHints().catch(() => null);
+    const report = await generateAIDiagnosticReport(getStore(), qHints, dictCache?.entries ?? null, null);
     updateStore((s) => {
       s.aiReports.unshift(report);
       s.aiReports = s.aiReports.slice(0, 50);
-    });
-    const analytics = computeAnalytics(getStore(), byYear, dict.entries);
+    }, true);
+    const analytics = computeAnalytics(getStore(), qHints, dictCache?.entries ?? null);
     return { report, analytics };
   },
 
@@ -1042,8 +1120,13 @@ export const api = {
     saveStore(merged, true);
   },
 
-  async syncWithCloudUser(user: CloudUser, mergeGuest = false): Promise<void> {
-    const guestSnapshot = mergeGuest ? (readRawKey(GUEST_STORAGE_KEY) || readRawKey(LEGACY_STORAGE_KEY)) : null;
+  async syncWithCloudUser(user: CloudUser): Promise<void> {
+    if (syncTimer) {
+      window.clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    pendingDirty = false;
+    repushNeeded = false;
     activeUserId = user.id;
     storeCache = null;
 
@@ -1064,12 +1147,7 @@ export const api = {
         finalStore = localCachedUser;
         shouldPush = true;
       } else {
-        finalStore = structuredClone(DEFAULT_STORE);
-      }
-
-      if (mergeGuest && guestSnapshot && hasAnyUserData(guestSnapshot)) {
-        finalStore = mergeStores(finalStore, guestSnapshot);
-        shouldPush = true;
+        finalStore = deepClone(DEFAULT_STORE);
       }
 
       storeCache = finalStore;
@@ -1084,18 +1162,21 @@ export const api = {
       } else {
         cloudSync.setStatus('synced', { lastSyncedAt: updatedAt || new Date().toISOString(), lastError: null });
       }
-      window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+      window.dispatchEvent(new CustomEvent('kaoyan-account-switched'));
     } catch (err) {
       cloudSync.setStatus('error', { lastError: err instanceof Error ? err.message : '云端拉取失败' });
-      storeCache = readRawKey(currentStorageKey()) || structuredClone(DEFAULT_STORE);
-      window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+      storeCache = readRawKey(currentStorageKey()) || deepClone(DEFAULT_STORE);
+      window.dispatchEvent(new CustomEvent('kaoyan-account-switched'));
     }
   },
 
   async forcePushToCloud(): Promise<void> {
     if (!activeUserId || !cloudSync.user) return;
-    await pullLatestFromCloud(true);
+    const pulled = await pullLatestFromCloud(true);
     await pushWithConflictMerge(false);
+    if (pulled) {
+      window.dispatchEvent(new CustomEvent('kaoyan-account-switched'));
+    }
   },
 
   switchToGuestMode(): void {
@@ -1104,9 +1185,10 @@ export const api = {
       syncTimer = null;
     }
     pendingDirty = false;
+    repushNeeded = false;
     lastKnownRevision = 0;
     activeUserId = null;
     storeCache = null;
-    window.dispatchEvent(new CustomEvent('kaoyan-cloud-updated'));
+    window.dispatchEvent(new CustomEvent('kaoyan-account-switched'));
   },
 };

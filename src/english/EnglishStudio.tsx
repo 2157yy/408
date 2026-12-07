@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import type { ExamShelfItem, LibrarySummary } from './types';
 import { BookshelfHome } from './components/BookshelfHome';
@@ -10,6 +10,8 @@ import { ReferenceBookView } from './components/ReferenceBookView';
 import { SettingsModal } from './components/SettingsModal';
 import './english.css';
 
+export type EnglishSubView = 'home' | 'vocab' | 'sentences' | 'ai-log' | 'reference';
+
 type RouteState =
   | { view: 'home' }
   | { view: 'exam'; year: number }
@@ -17,6 +19,12 @@ type RouteState =
   | { view: 'sentences' }
   | { view: 'ai-log' }
   | { view: 'reference' };
+
+interface EnglishStudioProps {
+  activeSubView?: EnglishSubView;
+  subViewNavNonce?: number;
+  onSubViewChange?: (view: EnglishSubView | 'exam') => void;
+}
 
 function parseEnglishHash(): RouteState {
   const h = window.location.hash.replace(/^#\/?/, '').replace(/^english\/?/, '');
@@ -31,7 +39,11 @@ function parseEnglishHash(): RouteState {
   return { view: 'home' };
 }
 
-export function EnglishStudio() {
+export const EnglishStudio = memo(function EnglishStudio({
+  activeSubView,
+  subViewNavNonce = 0,
+  onSubViewChange,
+}: EnglishStudioProps) {
   const [route, setRoute] = useState<RouteState>(parseEnglishHash);
   const [exams, setExams] = useState<ExamShelfItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +61,8 @@ export function EnglishStudio() {
   });
   const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [syncEpoch, setSyncEpoch] = useState(0);
+  // ONLY increments on actual login/logout/account-switch — NEVER during answering or submitting!
+  const [accountEpoch, setAccountEpoch] = useState(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -62,42 +75,70 @@ export function EnglishStudio() {
   }, [toast]);
 
   const refreshLibrary = useCallback(() => {
-    api.getLibrary().then((res) => {
-      setExams(res.exams);
-      setSummary(res.summary);
-      setLoading(false);
-    }).catch(() => setLoading(false));
+    api
+      .getLibrary()
+      .then((res) => {
+        setExams(res.exams);
+        setSummary(res.summary);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     refreshLibrary();
-    const onCloudUpdated = () => {
-      setSyncEpoch((n) => n + 1);
+    const onAccountSwitched = () => {
+      setAccountEpoch((n) => n + 1);
       refreshLibrary();
     };
-    window.addEventListener('kaoyan-cloud-updated', onCloudUpdated);
-    return () => window.removeEventListener('kaoyan-cloud-updated', onCloudUpdated);
+    const onSilentCloudUpdate = () => {
+      // Quietly refresh bookshelf summary numbers without unmounting active views!
+      refreshLibrary();
+    };
+    window.addEventListener('kaoyan-account-switched', onAccountSwitched);
+    window.addEventListener('kaoyan-cloud-updated', onSilentCloudUpdate);
+    return () => {
+      window.removeEventListener('kaoyan-account-switched', onAccountSwitched);
+      window.removeEventListener('kaoyan-cloud-updated', onSilentCloudUpdate);
+    };
   }, [refreshLibrary]);
 
   useEffect(() => {
     const onHash = () => {
       if (window.location.hash.startsWith('#/english')) {
-        setRoute(parseEnglishHash());
+        const next = parseEnglishHash();
+        setRoute(next);
+        onSubViewChange?.(next.view);
       }
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  }, [onSubViewChange]);
 
-  const navigate = (next: RouteState) => {
-    let hash = '#/english';
-    if (next.view === 'exam') hash = `#/english/exam/${next.year}`;
-    else if (next.view !== 'home') hash = `#/english/${next.view}`;
+  // Sync when user clicks an English sub-view item in the Left Sidebar
+  useEffect(() => {
+    if (!activeSubView || subViewNavNonce === 0) return;
+    const next: RouteState = { view: activeSubView };
+    const hash = activeSubView === 'home' ? '#/english' : `#/english/${activeSubView}`;
     if (window.location.hash !== hash) window.location.hash = hash;
     setRoute(next);
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    if (next.view === 'home') refreshLibrary();
-  };
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (activeSubView === 'home') refreshLibrary();
+  }, [activeSubView, subViewNavNonce, refreshLibrary]);
+
+  const navigate = useCallback(
+    (next: RouteState) => {
+      let hash = '#/english';
+      if (next.view === 'exam') hash = `#/english/exam/${next.year}`;
+      else if (next.view !== 'home') hash = `#/english/${next.view}`;
+      if (window.location.hash !== hash) window.location.hash = hash;
+      setRoute(next);
+      onSubViewChange?.(next.view);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      if (next.view === 'home') refreshLibrary();
+    },
+    [onSubViewChange, refreshLibrary]
+  );
 
   return (
     <div className="english-root">
@@ -122,7 +163,7 @@ export function EnglishStudio() {
 
           {route.view === 'exam' && (
             <ExamView
-              key={`${route.year}-${syncEpoch}`}
+              key={`${route.year}-${accountEpoch}`}
               year={route.year}
               onBack={() => navigate({ view: 'home' })}
               onOpenAILog={() => navigate({ view: 'ai-log' })}
@@ -133,7 +174,7 @@ export function EnglishStudio() {
 
           {route.view === 'vocab' && (
             <VocabBookView
-              key={`vocab-${syncEpoch}`}
+              key={`vocab-${accountEpoch}`}
               onBack={() => navigate({ view: 'home' })}
               onOpenExam={(y) => navigate({ view: 'exam', year: y })}
               onToast={showToast}
@@ -143,7 +184,7 @@ export function EnglishStudio() {
 
           {route.view === 'sentences' && (
             <SentenceBookView
-              key={`sent-${syncEpoch}`}
+              key={`sent-${accountEpoch}`}
               onBack={() => navigate({ view: 'home' })}
               onOpenExam={(y) => navigate({ view: 'exam', year: y })}
               onToast={showToast}
@@ -153,7 +194,7 @@ export function EnglishStudio() {
 
           {route.view === 'ai-log' && (
             <AILogView
-              key={`ai-${syncEpoch}`}
+              key={`ai-${accountEpoch}`}
               onBack={() => navigate({ view: 'home' })}
               onOpenExam={(y) => navigate({ view: 'exam', year: y })}
               onOpenSettings={() => setShowSettings(true)}
@@ -163,7 +204,7 @@ export function EnglishStudio() {
           )}
 
           {route.view === 'reference' && (
-            <ReferenceBookView key={`ref-${syncEpoch}`} onBack={() => navigate({ view: 'home' })} />
+            <ReferenceBookView key={`ref-${accountEpoch}`} onBack={() => navigate({ view: 'home' })} />
           )}
 
           {showSettings && (
@@ -179,6 +220,6 @@ export function EnglishStudio() {
       )}
     </div>
   );
-}
+});
 
 export default EnglishStudio;

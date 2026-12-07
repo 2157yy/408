@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Demo = { id: string; title: string; subject: string; intro: string; kind: 'graph' | 'array' | 'frames' | 'states' | 'protocol' | 'cpu' | 'timeline' | 'buffer'; steps: { title: string; text: string }[] };
 
@@ -82,7 +82,11 @@ function Scene({ demo, step }: { demo: Demo; step: number }) {
 export function AnimationLab({ initialDemo = 'dijkstra' }: { initialDemo?: string }) {
   const [selected, setSelected] = useState(initialDemo);
   const [step, setStep] = useState(0);
-  const demo = demos.find((d) => d.id === selected)!;
+  useEffect(() => {
+    setSelected(initialDemo);
+    setStep(0);
+  }, [initialDemo]);
+  const demo = demos.find((d) => d.id === selected) || demos[0];
   const stage = Math.min(step, demo.steps.length - 1);
   const selectDemo = (id: string) => { setSelected(id); setStep(0); };
   return <main className="lab-view" id="animation-lab"><div className="lab-intro"><div><span className="section-kicker">ANIMATION LAB · 18 MINI LESSONS</span><h1>让抽象过程动起来。</h1><p>每一步都配着状态变化与一句白话说明。点选知识点，像翻实验记录一样慢慢看。</p></div><span className="lab-orbit">✳</span></div>

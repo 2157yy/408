@@ -1,5 +1,4 @@
-import React, { useMemo } from 'react';
-import { Bookmark, BookmarkCheck } from 'lucide-react';
+import React, { memo, useMemo } from 'react';
 
 export interface WordClickPayload {
   word: string;
@@ -55,7 +54,6 @@ export function splitIntoSentences(raw: string): string[] {
     buf += ch;
 
     if (ch === '.' || ch === '?' || ch === '!') {
-      // Absorb closing quote or parenthesis right after terminal punctuation
       while (i + 1 < raw.length && /["”’)\]]/.test(raw[i + 1])) {
         i++;
         buf += raw[i];
@@ -80,10 +78,31 @@ export function splitIntoSentences(raw: string): string[] {
   return sentences;
 }
 
-// Tokenize a sentence into Cloze blanks [[n]], clickable words, and punctuation/spaces
 const TOKEN_REGEX = /(\[\[\d+\]\]|[A-Za-z]+(?:['’-][A-Za-z]+)*|[^A-Za-z[\]]+|\[|\])/g;
+const WORD_REGEX = /^[A-Za-z]+(?:['’-][A-Za-z]+)*$/;
+const BLANK_REGEX = /^\[\[(\d+)\]\]$/;
 
-export const InteractiveText: React.FC<InteractiveTextProps> = ({
+interface ParsedToken {
+  kind: 'blank' | 'word' | 'text';
+  raw: string;
+  norm?: string;
+  qNum?: number;
+}
+
+interface ParsedSentence {
+  raw: string;
+  clean: string;
+  tokens: ParsedToken[];
+}
+
+/**
+ * High-performance InteractiveText:
+ * - React.memo prevents re-rendering untouched paragraphs when answering questions
+ * - Single useMemo pre-tokenizes sentences once per paragraph text
+ * - Single delegated click handler eliminates thousands of per-word JS closures on mobile/iPad
+ * - Zero inline SVG bookmark trees per sentence (replaces ~250 SVG DOM subtrees with light CSS glyphs)
+ */
+export const InteractiveText: React.FC<InteractiveTextProps> = memo(function InteractiveText({
   text,
   mode,
   sectionId,
@@ -100,57 +119,129 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
   clozeGraded,
   onBlankClick,
   disableSentenceBookmark = false,
-}) => {
-  const sentences = useMemo(() => splitIntoSentences(text), [text]);
+}) {
+  const parsedSentences = useMemo<ParsedSentence[]>(() => {
+    const list = splitIntoSentences(text);
+    return list.map((sent) => {
+      const clean = sent.replace(/\[\[(\d+)\]\]/g, '(__$1__)');
+      const rawTokens = sent.match(TOKEN_REGEX) || [sent];
+      const tokens: ParsedToken[] = rawTokens.map((tok) => {
+        const bm = tok.match(BLANK_REGEX);
+        if (bm) return { kind: 'blank', raw: tok, qNum: Number(bm[1]) };
+        if (WORD_REGEX.test(tok)) {
+          return {
+            kind: 'word',
+            raw: tok,
+            norm: tok.toLowerCase().replace(/[’‘]/g, "'").replace(/'s$/, ''),
+          };
+        }
+        return { kind: 'text', raw: tok };
+      });
+      return { raw: sent, clean, tokens };
+    });
+  }, [text]);
 
-  return (
-    <>
-      {sentences.map((sent, sIdx) => {
-        const cleanForSave = sent.replace(/\[\[(\d+)\]\]/g, '(__$1__)');
-        const isCollected = savedSentenceSet.has(cleanForSave) || savedSentenceSet.has(sent);
-        const tokens = sent.match(TOKEN_REGEX) || [sent];
+  const handleDelegatedClick = (e: React.MouseEvent<HTMLSpanElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
 
-        const handleSentenceAction = (e: React.MouseEvent) => {
-          e.stopPropagation();
+    // 1. Cloze inline blank pill
+    const blankBtn = target.closest('[data-blank]') as HTMLElement | null;
+    if (blankBtn) {
+      e.stopPropagation();
+      const qn = Number(blankBtn.dataset.blank);
+      if (qn) onBlankClick?.(qn);
+      return;
+    }
+
+    // 2. Mini sentence bookmark button
+    const bmBtn = target.closest('[data-bm]') as HTMLElement | null;
+    if (bmBtn) {
+      e.stopPropagation();
+      const sIdx = Number(bmBtn.dataset.bm);
+      const ps = parsedSentences[sIdx];
+      if (ps) {
+        onSentenceClick({
+          sentence: ps.clean,
+          sectionId,
+          sectionLabel,
+          paragraphIndex,
+          paragraphTranslation,
+        });
+      }
+      return;
+    }
+
+    // 3. Sentence mode click anywhere on a sentence unit
+    if (mode === 'sentence' && !disableSentenceBookmark) {
+      const sentEl = target.closest('[data-si]') as HTMLElement | null;
+      if (sentEl) {
+        e.stopPropagation();
+        const sIdx = Number(sentEl.dataset.si);
+        const ps = parsedSentences[sIdx];
+        if (ps) {
           onSentenceClick({
-            sentence: cleanForSave,
+            sentence: ps.clean,
             sectionId,
             sectionLabel,
             paragraphIndex,
             paragraphTranslation,
           });
-        };
+        }
+      }
+      return;
+    }
+
+    // 4. Word mode click on any English word token
+    const wordEl = target.closest('[data-w]') as HTMLElement | null;
+    if (wordEl) {
+      e.stopPropagation();
+      const sIdx = Number(wordEl.dataset.wsi);
+      const norm = wordEl.dataset.w || '';
+      const displayWord = wordEl.textContent || norm;
+      const ps = parsedSentences[sIdx];
+      onWordClick({
+        word: norm,
+        displayWord,
+        sentence: ps ? ps.clean : text,
+        sectionId,
+        sectionLabel,
+        paragraphIndex,
+        paragraphTranslation,
+        rect: wordEl.getBoundingClientRect(),
+      });
+    }
+  };
+
+  return (
+    <span className="itx-root" onClick={handleDelegatedClick}>
+      {parsedSentences.map((ps, sIdx) => {
+        const isCollected = savedSentenceSet.has(ps.clean) || savedSentenceSet.has(ps.raw);
+        const isSentenceMode = mode === 'sentence' && !disableSentenceBookmark;
 
         return (
           <span
             key={sIdx}
-            className={`sentence-unit ${isCollected ? 'collected' : ''} ${mode === 'sentence' && !disableSentenceBookmark ? 'sentence-mode' : ''}`}
-            onClick={mode === 'sentence' && !disableSentenceBookmark ? handleSentenceAction : undefined}
-            title={mode === 'sentence' && !disableSentenceBookmark ? '点击收藏/精析此长难句' : undefined}
+            data-si={isSentenceMode ? sIdx : undefined}
+            className={`sentence-unit ${isCollected ? 'collected' : ''} ${isSentenceMode ? 'sentence-mode' : ''}`}
+            title={isSentenceMode ? '点击收藏/精析此长难句' : undefined}
           >
-            {tokens.map((tok, tIdx) => {
-              // Cloze inline blank [[n]]
-              const blankMatch = tok.match(/^\[\[(\d+)\]\]$/);
-              if (blankMatch) {
-                const qNum = Number(blankMatch[1]);
+            {ps.tokens.map((tok, tIdx) => {
+              if (tok.kind === 'blank' && tok.qNum) {
+                const qNum = tok.qNum;
                 const chosenLetter = clozeAnswers?.[String(qNum)];
                 const chosenWord = chosenLetter ? clozeOptionMap?.[qNum]?.[chosenLetter] : '';
                 const graded = clozeGraded?.[qNum];
                 let statusCls = '';
-                if (graded) {
-                  statusCls = graded.isCorrect ? 'correct' : 'wrong';
-                } else if (chosenLetter) {
-                  statusCls = 'answered';
-                }
+                if (graded) statusCls = graded.isCorrect ? 'correct' : 'wrong';
+                else if (chosenLetter) statusCls = 'answered';
+
                 return (
                   <button
                     key={tIdx}
                     type="button"
+                    data-blank={qNum}
                     className={`cloze-blank-pill ${statusCls}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onBlankClick?.(qNum);
-                    }}
                     title={`点击定位完形第 ${qNum} 题`}
                   >
                     <span>{qNum}</span>
@@ -168,57 +259,42 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
                 );
               }
 
-              // English word token
-              if (/^[A-Za-z]+(?:['’-][A-Za-z]+)*$/.test(tok)) {
-                const norm = tok.toLowerCase().replace(/[’‘]/g, "'").replace(/'s$/, '');
-                const isSaved = savedVocabSet.has(norm);
-                const isActive = activeLookupWord === `${paragraphIndex}-${sIdx}-${tIdx}`;
-
-                if (mode === 'sentence' && !disableSentenceBookmark) {
-                  return <span key={tIdx}>{tok}</span>;
+              if (tok.kind === 'word' && tok.norm) {
+                if (isSentenceMode) {
+                  return <React.Fragment key={tIdx}>{tok.raw}</React.Fragment>;
                 }
-
+                const isSaved = savedVocabSet.has(tok.norm);
+                const isActive = activeLookupWord === `${paragraphIndex}-${sIdx}-${tIdx}`;
                 return (
                   <span
                     key={tIdx}
-                    className={`word-token ${isSaved ? 'saved' : ''} ${isActive ? 'active-lookup' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onWordClick({
-                        word: norm,
-                        displayWord: tok,
-                        sentence: cleanForSave,
-                        sectionId,
-                        sectionLabel,
-                        paragraphIndex,
-                        paragraphTranslation,
-                        rect: (e.currentTarget as HTMLElement).getBoundingClientRect(),
-                      });
-                    }}
+                    data-w={tok.norm}
+                    data-wsi={sIdx}
+                    className={`word-token${isSaved ? ' saved' : ''}${isActive ? ' active-lookup' : ''}`}
                   >
-                    {tok}
+                    {tok.raw}
                   </span>
                 );
               }
 
-              return <React.Fragment key={tIdx}>{tok}</React.Fragment>;
+              return <React.Fragment key={tIdx}>{tok.raw}</React.Fragment>;
             })}
 
             {!disableSentenceBookmark && mode === 'word' && (
               <button
                 type="button"
+                data-bm={sIdx}
                 className={`sentence-bookmark-mini ${isCollected ? 'collected' : ''}`}
-                onClick={handleSentenceAction}
                 title={isCollected ? '已收藏到长难句本（点击查看精析）' : '收藏此句到长难句本'}
                 aria-label="收藏长难句"
               >
-                {isCollected ? <BookmarkCheck size={13} /> : <Bookmark size={12} />}
+                {isCollected ? '★' : '☆'}
               </button>
             )}
-            {sIdx < sentences.length - 1 ? ' ' : ''}
+            {sIdx < parsedSentences.length - 1 ? ' ' : ''}
           </span>
         );
       })}
-    </>
+    </span>
   );
-};
+});

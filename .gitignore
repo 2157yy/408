@@ -17,3 +17,6 @@ cartoon/
 *.swp
 .idea/
 .vscode/
+
+# 原始真题 PDF 与资料备份（已整理进 public/english/，本地保留）
+sources/

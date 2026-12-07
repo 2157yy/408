@@ -7,7 +7,7 @@ interface AccountModalProps {
   lastSyncedAt: string | null;
   lastError: string | null;
   onClose: () => void;
-  onAuthComplete: (user: CloudUser, mergeGuest: boolean) => Promise<void>;
+  onAuthComplete: (user: CloudUser) => Promise<void>;
   onForceSync: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -26,7 +26,6 @@ export function AccountModal({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
-  const [mergeGuest, setMergeGuest] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPwdForm, setShowPwdForm] = useState(false);
@@ -47,7 +46,7 @@ export function AccountModal({
         tab === 'register'
           ? await cloudSync.register(username, password)
           : await cloudSync.login(username, password);
-      await onAuthComplete(authed, mergeGuest);
+      await onAuthComplete(authed);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '操作失败，请稍后重试');
@@ -213,7 +212,7 @@ export function AccountModal({
                 minLength={2}
                 maxLength={24}
                 autoComplete="username"
-                placeholder="例如：ljp2027"
+                placeholder="请输入用户名"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
               />
@@ -249,19 +248,10 @@ export function AccountModal({
               </label>
             )}
 
-            <label className="cloud-checkbox">
-              <input
-                type="checkbox"
-                checked={mergeGuest}
-                onChange={(e) => setMergeGuest(e.target.checked)}
-              />
-              <span>将本机未登录时的生词本、长难句与做题记录合并同步到该账号</span>
-            </label>
-
             {error && <div className="cloud-error">{error}</div>}
 
             <button type="submit" className="cloud-btn-primary cloud-submit" disabled={busy}>
-              {busy ? '处理中…' : tab === 'register' ? '创建独立云端账号并同步' : '登录并同步云端记录'}
+              {busy ? '处理中…' : tab === 'register' ? '创建独立云端账号' : '登录云端账号'}
             </button>
           </form>
         )}

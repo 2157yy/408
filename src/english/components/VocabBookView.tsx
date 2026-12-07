@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   BookMarked,
   CheckCircle2,
   ExternalLink,
@@ -9,6 +10,7 @@ import {
   Layers,
   List,
   RotateCw,
+  SkipForward,
   Star,
   Trash2,
   Volume2,
@@ -80,6 +82,46 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
     setCardIndex(0);
     setFlipped(false);
   }, [filter, search, viewMode]);
+
+  useEffect(() => {
+    if (cardIndex >= filtered.length && filtered.length > 0) {
+      setCardIndex(0);
+    }
+  }, [filtered.length, cardIndex]);
+
+  const goPrevCard = () => {
+    if (filtered.length === 0) return;
+    setFlipped(false);
+    setCardIndex((i) => (i - 1 + filtered.length) % filtered.length);
+  };
+
+  const goNextCard = () => {
+    if (filtered.length === 0) return;
+    setFlipped(false);
+    setCardIndex((i) => (i + 1) % filtered.length);
+  };
+
+  useEffect(() => {
+    if (viewMode !== 'flashcard' || filtered.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setFlipped(false);
+        setCardIndex((i) => (i + 1) % filtered.length);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setFlipped(false);
+        setCardIndex((i) => (i - 1 + filtered.length) % filtered.length);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewMode, filtered.length]);
 
   const handleSetMastery = async (word: string, mastery: 'new' | 'learning' | 'mastered', reviewed = false) => {
     const res = await api.updateVocab(word, { mastery, reviewed });
@@ -239,14 +281,36 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
           )}
 
           {!flipped ? (
-            <button
-              type="button"
-              className="icon-btn primary"
-              style={{ padding: '11px 28px', fontSize: '15px' }}
-              onClick={() => setFlipped(true)}
-            >
-              <RotateCw size={15} /> 翻转查看考研核心词义
-            </button>
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              {filtered.length > 1 && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={goPrevCard}
+                  title="查看上一个生词（快捷键 ←）"
+                >
+                  <ArrowLeft size={14} /> 上一个
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn primary"
+                style={{ padding: '11px 28px', fontSize: '15px' }}
+                onClick={() => setFlipped(true)}
+              >
+                <RotateCw size={15} /> 翻转查看考研核心词义
+              </button>
+              {filtered.length > 1 && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={goNextCard}
+                  title="暂不标记已掌握，跳过看下一个生词（快捷键 →）"
+                >
+                  跳过 · 下一个 <SkipForward size={14} />
+                </button>
+              )}
+            </div>
           ) : (
             <div style={{ textAlign: 'left', borderTop: '1.5px dashed var(--paper-border-strong)', paddingTop: '18px' }}>
               <div style={{ fontFamily: 'var(--font-serif-cn)', fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginBottom: '8px' }}>
@@ -271,29 +335,49 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '22px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '22px', flexWrap: 'wrap' }}>
+                {filtered.length > 1 && (
+                  <button type="button" className="icon-btn" onClick={goPrevCard}>
+                    <ArrowLeft size={14} /> 上一个
+                  </button>
+                )}
                 <button
                   type="button"
                   className="icon-btn danger"
                   onClick={async () => {
                     await handleSetMastery(currentCard.word, 'learning', true);
                     setFlipped(false);
-                    setCardIndex((i) => (i + 1) % filtered.length);
+                    setCardIndex((i) => (filtered.length > 1 ? (i + 1) % filtered.length : 0));
                   }}
                 >
                   模糊 · 留待再背
                 </button>
                 <button
                   type="button"
+                  className="icon-btn"
+                  onClick={goNextCard}
+                  title="保留当前待复习状态，先跳过看下一个"
+                >
+                  跳过 · 下一个 <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
                   className="icon-btn emerald"
                   onClick={async () => {
+                    const willShrink = filter === 'unmastered';
+                    const nextLen = willShrink ? filtered.length - 1 : filtered.length;
                     await handleSetMastery(currentCard.word, 'mastered', true);
                     setFlipped(false);
-                    setCardIndex((i) => (i + 1) % filtered.length);
+                    if (nextLen <= 0) setCardIndex(0);
+                    else if (willShrink) setCardIndex((i) => Math.min(i, nextLen - 1));
+                    else setCardIndex((i) => (i + 1) % nextLen);
                   }}
                 >
                   <CheckCircle2 size={15} /> 彻底掌握 · 下一词
                 </button>
+              </div>
+              <div style={{ textAlign: 'center', marginTop: '12px', fontSize: '11.5px', color: 'var(--ink-muted)' }}>
+                快捷键：<kbd>空格</kbd> 翻卡 · <kbd>←</kbd> 上一个 · <kbd>→</kbd> 跳过看下一个（下次仍会出现在待复习中）
               </div>
             </div>
           )}
@@ -431,14 +515,24 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
 
                       <div style={{ display: 'flex', gap: '6px' }}>
                         {it.mastery !== 'mastered' ? (
-                          <button
-                            type="button"
-                            className="icon-btn emerald"
-                            style={{ padding: '4px 10px', fontSize: '12px' }}
-                            onClick={() => handleSetMastery(it.word, 'mastered', true)}
-                          >
-                            <CheckCircle2 size={13} /> 标为已掌握
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ padding: '4px 10px', fontSize: '12px' }}
+                              onClick={() => handleSetMastery(it.word, 'learning', true)}
+                            >
+                              稍后再背
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn emerald"
+                              style={{ padding: '4px 10px', fontSize: '12px' }}
+                              onClick={() => handleSetMastery(it.word, 'mastered', true)}
+                            >
+                              <CheckCircle2 size={13} /> 标为已掌握
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"

@@ -64,10 +64,37 @@ function round1(n: number) {
   return Math.round(n * 10) / 10;
 }
 
+export type ErrorHintSource =
+  | Record<number, ExamPaper>
+  | Record<string, Record<string, string>>
+  | null
+  | undefined;
+
+function getExplanationHint(source: ErrorHintSource, year: number, qn: number): string {
+  if (!source) return '';
+  const entry = (source as Record<string, unknown>)[String(year)] ?? (source as Record<number, unknown>)[year];
+  if (!entry || typeof entry !== 'object') return '';
+  // Full ExamPaper shape
+  if ('cloze' in entry) {
+    const ex = entry as ExamPaper;
+    if (qn <= 20) return ex.cloze.questions.find((q) => q.number === qn)?.explanation || '';
+    if (qn <= 40) {
+      for (const t of ex.readingPartA.texts) {
+        const q = t.questions.find((qq) => qq.number === qn);
+        if (q) return q.explanation || '';
+      }
+      return '';
+    }
+    return ex.readingPartB.items.find((it) => it.number === qn)?.explanation || '';
+  }
+  // Compact qHints map: { "1": "...", ... }
+  return String((entry as Record<string, string>)[String(qn)] || '');
+}
+
 export function computeAnalytics(
   store: UserStore,
-  examsByYear: Record<number, ExamPaper>,
-  dictEntries: Record<string, DictEntryRaw>
+  hintSource?: ErrorHintSource,
+  dictEntries?: Record<string, DictEntryRaw> | null
 ): AnalyticsData {
   const logs = store.questionLogs || [];
   const attempts = store.attempts || [];
@@ -123,20 +150,7 @@ export function computeAnalytics(
     }
 
     if (!log.isCorrect) {
-      const ex = examsByYear[log.year];
-      let expText = '';
-      if (ex) {
-        if (qn <= 20) {
-          expText = ex.cloze.questions.find((q) => q.number === qn)?.explanation || '';
-        } else if (qn <= 40) {
-          for (const t of ex.readingPartA.texts) {
-            const q = t.questions.find((qq) => qq.number === qn);
-            if (q) { expText = q.explanation || ''; break; }
-          }
-        } else {
-          expText = ex.readingPartB.items.find((it) => it.number === qn)?.explanation || '';
-        }
-      }
+      const expText = getExplanationHint(hintSource, log.year, qn);
       let matched = false;
       for (const ep of ERROR_PATTERNS) {
         if (ep.keywords.some((kw) => expText.includes(kw))) {
@@ -164,8 +178,8 @@ export function computeAnalytics(
 
   const vocabTotal = vocabList.length;
   const vocabMastered = vocabList.filter((v) => v.mastery === 'mastered').length;
-  const vocabHighFreqLookups = vocabList.filter((v) => dictEntries[v.word]?.isHighFreq).length;
-  const vocabSecondaryTraps = vocabList.filter((v) => Boolean(dictEntries[v.word]?.secondaryTrap)).length;
+  const vocabHighFreqLookups = vocabList.filter((v) => Boolean(v.isHighFreq || dictEntries?.[v.word]?.isHighFreq)).length;
+  const vocabSecondaryTraps = vocabList.filter((v) => Boolean(v.isSecondaryTrap || dictEntries?.[v.word]?.secondaryTrap)).length;
 
   const clozeRate = sectionStats.cloze.total > 0 ? sectionStats.cloze.correct / sectionStats.cloze.total : overallAccuracy * 0.85;
   const readingARate = sectionStats.readingA.total > 0 ? sectionStats.readingA.correct / sectionStats.readingA.total : overallAccuracy;
@@ -410,11 +424,11 @@ async function enhanceWithExternalLLM(settings: UserStore['settings'], analytics
 
 export async function generateAIDiagnosticReport(
   store: UserStore,
-  examsByYear: Record<number, ExamPaper>,
-  dictEntries: Record<string, DictEntryRaw>,
+  hintSource?: ErrorHintSource,
+  dictEntries?: Record<string, DictEntryRaw> | null,
   latestAttempt: AttemptRecord | null = null
 ): Promise<AIReport> {
-  const analytics = computeAnalytics(store, examsByYear, dictEntries);
+  const analytics = computeAnalytics(store, hintSource, dictEntries);
   const localNarrative = buildLocalMentorNarrative(analytics, latestAttempt);
   const llmNote = await enhanceWithExternalLLM(store.settings, analytics);
 

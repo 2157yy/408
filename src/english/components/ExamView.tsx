@@ -4,13 +4,10 @@ import {
   BookmarkPlus,
   BrainCircuit,
   CheckCircle2,
-  Clock,
   Eye,
   EyeOff,
   FileText,
   Lock,
-  Pause,
-  Play,
   RotateCcw,
   Send,
   Sparkles,
@@ -20,6 +17,7 @@ import {
 import { api } from '../api';
 import type { AIReport, AttemptRecord, DictResult, ExamDraft, ExamPaper } from '../types';
 import { DictPopover } from './DictPopover';
+import { ExamTimer } from './ExamTimer';
 import { InteractiveText, type SentenceClickPayload, type WordClickPayload } from './InteractiveText';
 import { SentenceCollectModal } from './SentenceCollectModal';
 
@@ -29,12 +27,6 @@ interface ExamViewProps {
   onOpenAILog: () => void;
   onToast: (msg: string) => void;
   onDataChanged: () => void;
-}
-
-function formatTimer(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 function countWords(text: string) {
@@ -67,8 +59,8 @@ export const ExamView: React.FC<ExamViewProps> = ({
   // Translation visibility ALWAYS defaults to hidden (false) on open, even after unlocked!
   const [visibleTranslations, setVisibleTranslations] = useState<Record<string, boolean>>({});
   const [mode, setMode] = useState<'word' | 'sentence'>('word');
-  const [timerRunning, setTimerRunning] = useState(true);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [timerInitialSeconds, setTimerInitialSeconds] = useState(0);
+  const [timerResetNonce, setTimerResetNonce] = useState(0);
   const [focusedClozeQ, setFocusedClozeQ] = useState<number | null>(null);
   const [submittingScope, setSubmittingScope] = useState<string | null>(null);
   const [latestAIReport, setLatestAIReport] = useState<AIReport | null>(null);
@@ -101,11 +93,22 @@ export const ExamView: React.FC<ExamViewProps> = ({
 
   const saveTimerRef = useRef<number | null>(null);
   const loadedRef = useRef(false);
+  const dirtyDraftRef = useRef(false);
+  const secsRef = useRef(0);
+
+  // Mark exam active so background cloud polls pause while user is solving
+  useEffect(() => {
+    api.setExamActive(true);
+    return () => {
+      api.setExamActive(false);
+    };
+  }, []);
 
   // Load exam paper & user state
   useEffect(() => {
     let alive = true;
     loadedRef.current = false;
+    dirtyDraftRef.current = false;
     setLoading(true);
     setVisibleTranslations({});
     setLatestAIReport(null);
@@ -113,7 +116,10 @@ export const ExamView: React.FC<ExamViewProps> = ({
       if (!alive) return;
       setExam(res.exam);
       setDraft(res.draft);
-      setElapsedSeconds(res.draft.elapsedSeconds || 0);
+      const initSec = res.draft.elapsedSeconds || 0;
+      secsRef.current = initSec;
+      setTimerInitialSeconds(initSec);
+      setTimerResetNonce((n) => n + 1);
       setAttempts(res.attempts);
       setUnlockedScopes(res.unlockedScopes || []);
       setSavedVocabSet(new Set(res.savedVocabWords || []));
@@ -129,15 +135,6 @@ export const ExamView: React.FC<ExamViewProps> = ({
     return () => { alive = false; };
   }, [year, onToast]);
 
-  // Exam timer tick
-  useEffect(() => {
-    if (!timerRunning || loading) return;
-    const id = window.setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(id);
-  }, [timerRunning, loading]);
-
   // Keyboard shortcut: press 's' (outside inputs) to toggle Word vs Sentence mode
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -151,26 +148,31 @@ export const ExamView: React.FC<ExamViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Debounced auto-save draft to persistent backend
+  // Debounced auto-save draft to persistent store
   const scheduleDraftSave = useCallback(
-    (nextDraft: ExamDraft, secs: number) => {
+    (nextDraft: ExamDraft) => {
+      dirtyDraftRef.current = true;
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
-        api.saveDraft(year, { ...nextDraft, elapsedSeconds: secs }).catch(() => {});
-      }, 320);
+        saveTimerRef.current = null;
+        dirtyDraftRef.current = false;
+        api.saveDraft(year, { ...nextDraft, elapsedSeconds: secsRef.current }).catch(() => {});
+      }, 360);
     },
     [year]
   );
 
-  // Save elapsed timer on unmount
+  // Flush unsaved draft only if user actually edited something before leaving
   const draftRef = useRef(draft);
-  const secsRef = useRef(elapsedSeconds);
   draftRef.current = draft;
-  secsRef.current = elapsedSeconds;
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      if (!loadedRef.current) return;
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (!loadedRef.current || !dirtyDraftRef.current) return;
+      dirtyDraftRef.current = false;
       api.saveDraft(year, { ...draftRef.current, elapsedSeconds: secsRef.current }).catch(() => {});
     };
   }, [year]);
@@ -210,7 +212,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
       answers: { ...draft.answers, [String(qNum)]: label },
     };
     setDraft(next);
-    scheduleDraftSave(next, elapsedSeconds);
+    scheduleDraftSave(next);
   };
 
   const handleToggleEliminate = (qNum: number, label: string, e: React.MouseEvent) => {
@@ -225,7 +227,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
       eliminated: { ...(draft.eliminated || {}), [key]: [...cur] },
     };
     setDraft(next);
-    scheduleDraftSave(next, elapsedSeconds);
+    scheduleDraftSave(next);
   };
 
   const handleSubjectiveChange = (field: 'translation' | 'writingA' | 'writingB', val: string) => {
@@ -234,7 +236,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
       subjective: { ...(draft.subjective || { translation: '', writingA: '', writingB: '' }), [field]: val },
     };
     setDraft(next);
-    scheduleDraftSave(next, elapsedSeconds);
+    scheduleDraftSave(next);
   };
 
   // Click any English word -> instant Kaoyan lookup + auto-save into 生词本!
@@ -301,12 +303,18 @@ export const ExamView: React.FC<ExamViewProps> = ({
 
   const handleSubmitScope = async (scope: string) => {
     if (!exam) return;
+    // Cancel any pending debounced draft save so submit sends ONE clean single-flight sync
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    dirtyDraftRef.current = false;
     setSubmittingScope(scope);
     try {
       const res = await api.submitExam(year, {
         scope,
         answers: draft.answers,
-        elapsedSeconds,
+        elapsedSeconds: secsRef.current,
       });
       setAttempts((prev) => [...prev, res.attempt]);
       setUnlockedScopes(res.unlockedScopes);
@@ -332,13 +340,19 @@ export const ExamView: React.FC<ExamViewProps> = ({
   };
 
   const handleStartNewRound = async () => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    dirtyDraftRef.current = false;
     try {
       const res = await api.startNewRound(year);
       setDraft(res.draft);
-      setElapsedSeconds(0);
+      secsRef.current = 0;
+      setTimerInitialSeconds(0);
+      setTimerResetNonce((n) => n + 1);
       setVisibleTranslations({}); // Always default translations to hidden on new round!
       setLatestAIReport(null);
-      setTimerRunning(true);
       onDataChanged();
       onToast(`已为 ${year} 年真题开启新一轮刷题（译文已默认隐藏，历史记录完整保留）`);
     } catch {
@@ -350,9 +364,17 @@ export const ExamView: React.FC<ExamViewProps> = ({
     setVisibleTranslations((prev) => ({ ...prev, [scope]: !prev[scope] }));
   };
 
-  const scrollToEl = (id: string) => {
+  const scrollToEl = useCallback((id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  }, []);
+
+  const handleBlankClick = useCallback(
+    (qn: number) => {
+      setFocusedClozeQ(qn);
+      scrollToEl(`q-${qn}`);
+    },
+    [scrollToEl]
+  );
 
   if (loading || !exam) {
     return (
@@ -423,17 +445,12 @@ export const ExamView: React.FC<ExamViewProps> = ({
             {year} 年真题
           </span>
           <span className="section-cn-tag">已选 {totalAnswered} / 45 题</span>
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ padding: '5px 10px', fontVariantNumeric: 'tabular-nums' }}
-            onClick={() => setTimerRunning((r) => !r)}
-            title="点击暂停/继续计时"
-          >
-            <Clock size={14} />
-            {formatTimer(elapsedSeconds)}
-            {timerRunning ? <Pause size={12} /> : <Play size={12} />}
-          </button>
+          <ExamTimer
+            initialSeconds={timerInitialSeconds}
+            resetNonce={timerResetNonce}
+            paused={loading}
+            secondsRef={secsRef}
+          />
         </div>
 
         {/* Dual Interaction Mode Toggle */}
@@ -647,10 +664,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
                         clozeAnswers={draft.answers}
                         clozeOptionMap={clozeOptionMap}
                         clozeGraded={clozeGradedMap}
-                        onBlankClick={(qn) => {
-                          setFocusedClozeQ(qn);
-                          scrollToEl(`q-${qn}`);
-                        }}
+                        onBlankClick={handleBlankClick}
                       />
                     </p>
                   </div>
@@ -1314,7 +1328,12 @@ export const ExamView: React.FC<ExamViewProps> = ({
               </div>
 
               <div className="chart-frame">
-                <img src={exam.writing.partB.chartImage} alt={exam.writing.partB.chartTitle || `${year}年大作文图表`} />
+                <img
+                  src={exam.writing.partB.chartImage}
+                  alt={exam.writing.partB.chartTitle || `${year}年大作文图表`}
+                  loading="lazy"
+                  decoding="async"
+                />
               </div>
 
               <textarea
