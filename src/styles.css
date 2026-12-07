@@ -55,12 +55,39 @@
 
 /* ==================== UNIFIED LEFT BIG SIDEBAR WORKSPACE ==================== */
 .workspace-frame{display:flex;min-height:100vh;width:100%}
-.left-sidebar{position:sticky;top:0;height:100vh;width:244px;flex:0 0 244px;background:#eae5da;border-right:1px solid #d9d3c6;display:flex;flex-direction:column;padding:18px 14px 16px;z-index:60;overflow-y:auto;-webkit-overflow-scrolling:touch}
-.sidebar-brand{display:flex;align-items:center;gap:10px;padding:4px 6px 16px;border-bottom:1px solid #d8d2c5;margin-bottom:14px}
+.left-sidebar{position:sticky;top:0;height:100vh;width:244px;flex:0 0 244px;background:#eae5da;border-right:1px solid #d9d3c6;display:flex;flex-direction:column;padding:18px 14px 16px;z-index:60;overflow-y:auto;-webkit-overflow-scrolling:touch;transition:width .18s ease,flex-basis .18s ease,padding .18s ease}
+.sidebar-brand{display:flex;align-items:center;gap:10px;padding:4px 4px 16px;border-bottom:1px solid #d8d2c5;margin-bottom:14px}
 .sidebar-brand .brand-mark{width:34px;height:34px;font-size:15px;font-weight:700;border-radius:8px;flex-shrink:0}
-.sidebar-brand-title{font-size:15px;font-weight:700;color:#21362f;line-height:1.2}
-.sidebar-brand-sub{font-size:11px;color:#78837b;margin-top:2px}
+.sidebar-brand-copy{min-width:0;flex:1}
+.sidebar-brand-title{font-size:15px;font-weight:700;color:#21362f;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-brand-sub{font-size:11px;color:#78837b;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-collapse-btn{margin-left:auto;border:1px solid #d2ccc0;background:#f7f4ec;color:#4a5a52;width:28px;height:28px;border-radius:7px;font-size:15px;line-height:1;display:grid;place-items:center;flex-shrink:0;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.sidebar-collapse-btn:hover{background:#fff;border-color:#315b4d;color:#213e33}
 .sidebar-mobile-close{display:none;margin-left:auto;border:1px solid #cfc9bc;background:#faf7f0;color:#4a5850;width:30px;height:30px;border-radius:7px;font-size:18px;line-height:1}
+.sidebar-footer-rail{display:none}
+.sidebar-account-rail{position:relative;width:42px;height:42px;margin:0 auto;border-radius:10px;border:1px solid #d4cec0;background:#fcfaf4;color:#263731;display:grid;place-items:center;font-size:14px;font-weight:700}
+.sidebar-account-rail:hover{border-color:#315b4d;background:#fff}
+.sidebar-account-rail.signed-in{border-color:#b5ccb9;background:#edf5ee;color:#224c3c}
+.sidebar-account-rail .rail-dot{position:absolute;right:4px;bottom:4px;width:8px;height:8px;border:1.5px solid #fcfaf4}
+
+/* Desktop Collapsed Rail Mode */
+@media(min-width:961px){
+  .left-sidebar.collapsed{width:68px;flex:0 0 68px;padding:16px 10px 14px;align-items:center;overflow-x:hidden}
+  .left-sidebar.collapsed .sidebar-brand{flex-direction:column;gap:8px;padding:2px 0 12px;width:100%}
+  .left-sidebar.collapsed .sidebar-brand-copy{display:none}
+  .left-sidebar.collapsed .sidebar-collapse-btn{margin-left:0;width:34px;height:26px}
+  .left-sidebar.collapsed .sidebar-nav{width:100%;align-items:center}
+  .left-sidebar.collapsed .sidebar-group-label,
+  .left-sidebar.collapsed .subj-name,
+  .left-sidebar.collapsed .subj-meta,
+  .left-sidebar.collapsed .sidebar-sublist{display:none}
+  .left-sidebar.collapsed .sidebar-subject-block{width:100%}
+  .left-sidebar.collapsed .sidebar-subject-btn{justify-content:center;padding:8px 0}
+  .left-sidebar.collapsed .subj-code{min-width:38px;height:28px;font-size:11.5px}
+  .left-sidebar.collapsed .sidebar-footer{width:100%;padding-top:10px}
+  .left-sidebar.collapsed .sidebar-footer-full{display:none}
+  .left-sidebar.collapsed .sidebar-footer-rail{display:block}
+}
 
 .sidebar-nav{display:flex;flex-direction:column;gap:6px;flex:1}
 .sidebar-group-label{font-size:10px;letter-spacing:.14em;color:#828c84;font-weight:700;padding:4px 8px 6px;text-transform:uppercase}
@@ -206,6 +233,7 @@
   .mobile-subject-strip button.active{background:#315b4d;border-color:#315b4d;color:#fff}
   .left-sidebar{position:fixed;top:0;left:0;bottom:0;width:270px;transform:translateX(-100%);transition:transform .2s ease;z-index:120;box-shadow:none}
   .left-sidebar.open{transform:translateX(0);box-shadow:8px 0 28px rgba(20,24,20,.22)}
+  .sidebar-collapse-btn{display:none}
   .sidebar-mobile-close{display:grid;place-items:center}
   .sidebar-backdrop{display:block;position:fixed;inset:0;background:rgba(20,24,20,.42);z-index:110}
   .workspace-main .app-shell{padding:16px 14px 36px}

@@ -70,9 +70,11 @@ function readSaved408Choices(): Record<string, { choice: string; submitted: bool
  */
 function CloudAccountTrigger({
   compact = false,
+  rail = false,
   onClick,
 }: {
   compact?: boolean;
+  rail?: boolean;
   onClick: () => void;
 }) {
   const [user, setUser] = useState<CloudUser | null>(cloudSync.user);
@@ -95,6 +97,24 @@ function CloudAccountTrigger({
       >
         <span className={`cloud-dot ${user ? status : 'guest'}`} aria-hidden="true" />
         <span>{user ? user.displayName : '登录'}</span>
+      </button>
+    );
+  }
+
+  if (rail) {
+    const label = user
+      ? `${user.displayName}（${status === 'syncing' ? '同步中…' : status === 'error' ? '同步异常' : '云端已同步'}）`
+      : '登录 / 注册云同步';
+    return (
+      <button
+        type="button"
+        className={`sidebar-account-rail ${user ? 'signed-in' : ''}`}
+        onClick={onClick}
+        title={label}
+        aria-label={label}
+      >
+        <span className="rail-avatar">{user ? user.displayName.slice(0, 1).toUpperCase() : '云'}</span>
+        <span className={`cloud-dot rail-dot ${user ? status : 'guest'}`} aria-hidden="true" />
       </button>
     );
   }
@@ -168,6 +188,38 @@ function App() {
   const [engSubView, setEngSubView] = useState<EnglishSubView | 'exam'>(initRoute.eng);
   const [engNavNonce, setEngNavNonce] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kaoyan-sidebar-collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kaoyan-sidebar-collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        e.preventDefault();
+        toggleSidebarCollapsed();
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [toggleSidebarCollapsed]);
 
   // 408 Data (lazy-loaded ONLY when entering 408!)
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -493,14 +545,27 @@ function App() {
         <div className="sidebar-backdrop" role="presentation" onClick={() => setMobileMenuOpen(false)} />
       )}
 
-      {/* ==================== LEFT BIG SIDEBAR ==================== */}
-      <aside className={`left-sidebar ${mobileMenuOpen ? 'open' : ''}`} aria-label="考研学科主导航">
+      {/* ==================== LEFT BIG SIDEBAR (COLLAPSIBLE) ==================== */}
+      <aside
+        className={`left-sidebar ${mobileMenuOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}
+        aria-label="考研学科主导航"
+      >
         <div className="sidebar-brand">
-          <span className="brand-mark">研</span>
-          <div>
+          <span className="brand-mark" title="考研纸上复习室">研</span>
+          <div className="sidebar-brand-copy">
             <div className="sidebar-brand-title">考研纸上复习室</div>
             <div className="sidebar-brand-sub">2027 全科备考工作台</div>
           </div>
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={toggleSidebarCollapsed}
+            title={sidebarCollapsed ? '展开侧边栏 (⌘/Ctrl + B)' : '收起侧边栏 (⌘/Ctrl + B)'}
+            aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
+            aria-expanded={!sidebarCollapsed}
+          >
+            {sidebarCollapsed ? '»' : '«'}
+          </button>
           <button
             type="button"
             className="sidebar-mobile-close"
@@ -520,6 +585,7 @@ function App() {
               type="button"
               className={`sidebar-subject-btn ${mainSubject === '408' ? 'active' : ''}`}
               onClick={() => go408('study')}
+              title="计算机 408（200题）"
             >
               <span className="subj-code">408</span>
               <span className="subj-name">计算机 408</span>
@@ -558,6 +624,7 @@ function App() {
               type="button"
               className={`sidebar-subject-btn ${mainSubject === 'english' ? 'active' : ''}`}
               onClick={() => goEnglish('home')}
+              title="考研英语（二）十年真题书架"
             >
               <span className="subj-code eng">英二</span>
               <span className="subj-name">考研英语（二）</span>
@@ -610,6 +677,7 @@ function App() {
               type="button"
               className={`sidebar-subject-btn ${mainSubject === 'politics' ? 'active' : ''}`}
               onClick={() => goPlaceholder('politics')}
+              title="考研政治（待补充）"
             >
               <span className="subj-code pol">政治</span>
               <span className="subj-name">考研政治</span>
@@ -623,6 +691,7 @@ function App() {
               type="button"
               className={`sidebar-subject-btn ${mainSubject === 'math' ? 'active' : ''}`}
               onClick={() => goPlaceholder('math')}
+              title="考研数学（待补充）"
             >
               <span className="subj-code math">数学</span>
               <span className="subj-name">考研数学</span>
@@ -632,7 +701,12 @@ function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <CloudAccountTrigger onClick={() => setShowAccountModal(true)} />
+          <div className="sidebar-footer-full">
+            <CloudAccountTrigger onClick={() => setShowAccountModal(true)} />
+          </div>
+          <div className="sidebar-footer-rail">
+            <CloudAccountTrigger rail onClick={() => setShowAccountModal(true)} />
+          </div>
         </div>
       </aside>
 
