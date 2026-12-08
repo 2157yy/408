@@ -253,3 +253,173 @@
   .coming-soon-card h1{font-size:22px}
   .tb-chapter-card{padding:13px 14px}
 }
+
+
+/* ==================== ANIMATION LAB V2 (28 LESSONS + DATA-DRIVEN SVG SCENES) ==================== */
+.lab-filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.lab-filter-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:99px;border:1px solid #dbd7cc;background:#faf8f2;color:#516258;font-size:12.5px;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+.lab-filter-pill em{font-style:normal;font:600 11px 'DM Mono',monospace;padding:1px 6px;border-radius:99px;background:#e9e6dc;color:#5c6c62}
+.lab-filter-pill:hover{border-color:#8da693;color:#264638}
+.lab-filter-pill.active{background:#315b4d;border-color:#315b4d;color:#fff}
+.lab-filter-pill.active em{background:rgba(255,255,255,.2);color:#fff}
+
+.lab-layout-v2{grid-template-columns:252px minmax(0,1fr);gap:18px}
+.lab-menu-v2{max-height:780px;gap:4px;padding:7px}
+.lab-menu-v2 button{min-height:50px;padding:9px 10px}
+.lab-menu-v2 .lab-num{font:600 10px 'DM Mono',monospace;color:#8e998f}
+.lab-menu-v2 .lab-item-title{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;line-height:1.35}
+.lab-new-tag{font-style:normal;font:700 9px 'DM Mono',monospace;padding:1px 5px;border-radius:4px;background:#f8e2ce;color:#b8581d;letter-spacing:.03em}
+
+.lab-card-v2{padding:22px 24px}
+.lab-meta-badges{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:8px}
+.lab-subj-tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:5px;background:#e8f1eb;color:#27533f}
+.lab-subj-tag.subj-co{background:#e7eff6;color:#264c6d}
+.lab-subj-tag.subj-os{background:#f4ece3;color:#7e4a1f}
+.lab-subj-tag.subj-cn{background:#edeaf6;color:#4a3973}
+.lab-book-pill{font-size:11px;color:#5f6d64;background:#f5f2e9;border:1px solid #e3ded1;padding:3px 9px;border-radius:5px}
+.lab-new-pill{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:5px;background:#fae6d3;color:#b2511a}
+
+.demo-stage-v2{min-height:245px;padding:18px 20px;background:linear-gradient(155deg,#fcfbf7 0%,#f2f5ee 100%);border:1px solid #e1e4da;border-radius:9px;margin:16px 0 0;overflow-x:auto}
+
+.lab-step-dots{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center}
+.lab-step-dot{height:26px;min-width:34px;padding:0 9px;border-radius:6px;border:1px solid #dcdad0;background:#faf8f2;color:#728076;font:600 11px 'DM Mono',monospace;transition:background .15s,border-color .15s}
+.lab-step-dot.passed{background:#eaf2eb;border-color:#c4d8c8;color:#355d47}
+.lab-step-dot.active{background:#315b4d;border-color:#315b4d;color:#fff}
+
+.lab-formula-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:9px 13px;border-radius:7px;background:#edf4ed;border:1px solid #d1e0d3}
+.lab-formula-bar>span{font-size:10.5px;font-weight:700;color:#2f5944;background:#d9e8dc;padding:2px 7px;border-radius:4px;white-space:nowrap}
+.lab-formula-bar code{font:600 12px/1.55 'DM Mono',ui-monospace,SFMono-Regular,Menlo,monospace;color:#1f3d2e;word-break:break-word}
+
+.lab-controls-v2{flex-wrap:wrap;gap:10px;padding:12px 0 4px}
+.lab-ctrl-left,.lab-ctrl-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lab-play-btn{background:#eaf2eb!important;border-color:#b8d0be!important;color:#24513c!important;font-weight:700}
+.lab-play-btn.playing{background:#f9e7d6!important;border-color:#dfa87b!important;color:#9b4816!important}
+.lab-speed-btn{background:#f7f5ee!important;color:#5c6a61!important}
+
+.lab-exam-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:13px 15px;margin-top:13px;border-radius:8px;background:#f7f2e8;border:1px solid #e7dac5}
+.lab-exam-copy{min-width:0}
+.lab-exam-copy b{display:inline-block;font-size:11px;color:#93531d;margin-bottom:3px}
+.lab-exam-copy p{margin:0;font-size:12px;line-height:1.7;color:#5c4d3b}
+.lab-practice-btn{flex-shrink:0;border:1px solid #315b4d;background:#315b4d;color:#fff;border-radius:7px;padding:9px 14px;font-size:12px;font-weight:600;white-space:nowrap}
+.lab-practice-btn:hover{background:#24483c}
+
+/* ==================== SHARED DATA-DRIVEN SCENE PRIMITIVES ==================== */
+.viz-split{width:100%;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.85fr);gap:14px;align-items:center}
+.viz-stack{width:100%;display:flex;flex-direction:column;gap:11px;align-items:stretch}
+.viz-svg{display:block;width:100%;height:auto;max-height:230px;margin:0 auto;overflow:visible}
+
+.viz-table{width:100%;border-collapse:collapse;background:#fffdfa;border:1px solid #dfe2d8;border-radius:7px;overflow:hidden;font-size:11.5px}
+.viz-table th{background:#edf2ec;color:#345041;font-weight:700;padding:6px 8px;text-align:center;border-bottom:1px solid #d9e0d7;white-space:nowrap}
+.viz-table td{padding:6px 8px;text-align:center;border-bottom:1px solid #eeefe9;color:#394c42;font-variant-numeric:tabular-nums}
+.viz-table tr:last-child td{border-bottom:0}
+.viz-table code{font:600 11px 'DM Mono',ui-monospace,monospace;background:#f3f1ea;padding:1px 5px;border-radius:4px;color:#294638}
+.viz-table tr.row-ok td{background:#eaf4ec;color:#1f4f36;font-weight:600}
+.viz-table tr.row-hot td{background:#fcecdb;color:#8c4213;font-weight:600}
+.viz-table tr.row-dim td{opacity:.52}
+.viz-table td.cell-ok{background:#e2f1e6;color:#1d5538;font-weight:700}
+.viz-table td.cell-hot{background:#fae5cf;color:#934313;font-weight:700}
+.viz-table td.cell-bad{background:#fae2de;color:#9c2c1f;font-weight:700}
+.pipe-table th,.pipe-table td{padding:5px 6px;font-size:11px}
+
+.viz-side-boxes{display:flex;flex-direction:column;gap:10px}
+.viz-box{background:#fffdfa;border:1px solid #dfe1d7;border-radius:7px;padding:10px 12px}
+.viz-box>b{display:block;font-size:11px;color:#4a6354;margin-bottom:6px}
+.viz-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.viz-chips span{display:inline-flex;align-items:center;padding:3px 9px;border-radius:5px;font:600 11.5px 'DM Mono',sans-serif;background:#f2f0e8;color:#55635a;border:1px solid #e0ddd3}
+.viz-chips span.chip-ok{background:#e4f1e7;border-color:#b5d1bc;color:#1f5237}
+.viz-chips span.chip-hot{background:#fbe6d2;border-color:#e0ac7c;color:#8d4012}
+.viz-chips span.chip-bad{background:#fbe1dd;border-color:#e2a39a;color:#972c20}
+
+.viz-bars-wrap{width:100%;display:flex;flex-direction:column;gap:12px}
+.viz-bars-meta{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;color:#55655b}
+.pill-hot{display:inline-flex;align-items:center;padding:3px 10px;border-radius:99px;background:#fae5cf;border:1px solid #e0ad7e;color:#8b4012;font-weight:700;font-size:11.5px}
+.viz-bars{display:flex;align-items:flex-end;justify-content:center;gap:10px;min-height:152px;padding:10px 10px 4px;border-bottom:1.5px solid #cfd7cd}
+.viz-bar-col{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:44px;flex:1;max-width:66px;transition:transform .2s}
+.viz-bar-rect{width:100%;border-radius:6px 6px 2px 2px;background:#dbe5d9;border:1.5px solid #becfc0;display:flex;align-items:flex-start;justify-content:center;padding-top:5px;transition:height .25s,background .2s}
+.viz-bar-rect span{font:700 12px 'DM Mono',monospace;color:#284235}
+.viz-bar-col small{font:600 10px 'DM Mono',monospace;color:#78857c;text-align:center}
+.viz-bar-col.sorted .viz-bar-rect{background:#b8d4be;border-color:#88b292}
+.viz-bar-col.ok .viz-bar-rect{background:#cfe5d5;border-color:#538c68}
+.viz-bar-col.hot{transform:translateY(-4px)}
+.viz-bar-col.hot .viz-bar-rect{background:#f7d5b2;border-color:#c6723b}
+.viz-bar-col.hot .viz-bar-rect span{color:#7c360c}
+.viz-bar-col.pit .viz-bar-rect{background:#f7f2e7;border:2px dashed #c6723b}
+.viz-bar-col.in-win .viz-bar-rect{background:#e7f0f7;border-color:#6892b5}
+
+.viz-array-strip{background:#fffdfa;border:1px solid #e1e2d8;border-radius:7px;padding:9px 11px}
+.viz-strip-title{font-size:11px;font-weight:700;color:#4a6355;margin-bottom:7px}
+.viz-cells{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.viz-cell{min-width:34px;min-height:36px;padding:4px 7px;border-radius:6px;border:1.5px solid #d7ddd4;background:#fafaf5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:background .15s,border-color .15s}
+.viz-cell.wide{min-width:74px;padding:5px 10px}
+.viz-cell b{font:700 12px 'DM Mono',monospace;color:#263f32}
+.viz-cell small{font:500 9.5px 'DM Mono',monospace;color:#7a877d}
+.viz-cell.ok{background:#e4f2e7;border-color:#72a782}
+.viz-cell.hot{background:#fce7d2;border-color:#c8723a}
+.viz-cell.hot b{color:#8c3e10}
+.viz-cell.bad{background:#fbe1dd;border-color:#cf5a4d}
+.viz-cell.bad b{color:#9a261b}
+
+/* KMP alignment grid */
+.kmp-grid{display:flex;flex-direction:column;gap:6px;width:100%;overflow-x:auto;padding-bottom:2px}
+.kmp-row{display:flex;align-items:center;gap:4px;min-width:max-content}
+.kmp-label{width:86px;flex-shrink:0;font-size:11px;font-weight:700;color:#4c6256}
+.kmp-cell{width:34px;height:36px;border-radius:5px;border:1.5px solid #d9ded6;background:#fffdfa;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'DM Mono',monospace}
+.kmp-cell.spacer{border-color:transparent;background:transparent}
+.kmp-cell b{font-size:12.5px;color:#253d31;line-height:1}
+.kmp-cell small{font-size:9px;color:#8a958c}
+.kmp-cell.ok{background:#e2f2e6;border-color:#6ca57e}
+.kmp-cell.bad{background:#fce0dc;border-color:#cf5345}
+.kmp-cell.bad b{color:#9c2519}
+.kmp-cell.hot{background:#fce8d3;border-color:#c6723b}
+.viz-note-line{font-size:11.5px;color:#4f6257;background:#f4f2ea;border:1px solid #e3dfd2;border-radius:6px;padding:7px 11px;line-height:1.55}
+
+/* IEEE 754 bit bar */
+.bit-bar{display:flex;width:100%;gap:6px}
+.bit-seg{padding:10px 10px;border-radius:7px;border:1.5px solid #d4dcd3;background:#fffdfa;display:flex;flex-direction:column;gap:4px;min-width:0}
+.bit-seg small{font-size:10px;font-weight:700;color:#5c6e63}
+.bit-seg code{font:700 12px 'DM Mono',monospace;color:#20382c;word-break:break-all}
+.bit-seg.hot{background:#fce7d2;border-color:#c6723b}
+.bit-seg.ok{background:#e4f2e7;border-color:#6ca57e}
+.viz-hex-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:#f4f2e9;border-radius:7px;font-size:12px;color:#3d5346}
+.viz-hex-row code{font:700 13px 'DM Mono',monospace;color:#1f4e37;background:#e3efe6;padding:2px 8px;border-radius:5px}
+
+/* DMA / flow cards */
+.viz-flow-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;width:100%}
+.viz-flow-card{background:#fffdfa;border:1.5px solid #dde1d7;border-radius:7px;padding:10px 11px;display:flex;flex-direction:column;gap:4px}
+.viz-flow-card b{font-size:12px;color:#284235}
+.viz-flow-card span{font-size:11px;color:#6d7b73;line-height:1.5}
+.viz-flow-card.ok{background:#eaf4ec;border-color:#84b392}
+.viz-flow-card.hot{background:#fce8d4;border-color:#c6723b}
+.viz-flow-card.hot b{color:#8c4012}
+
+/* PV bounded buffer */
+.pv-code-bar{font:600 12px 'DM Mono',monospace;background:#263b32;color:#e6f1e9;padding:8px 12px;border-radius:7px;text-align:center}
+.pv-main-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
+.sem-badge{min-width:86px;padding:9px 11px;border-radius:8px;border:1.5px solid #d2ddd3;background:#fffdfa;display:flex;flex-direction:column;align-items:center;gap:2px}
+.sem-badge small{font:700 10.5px 'DM Mono',monospace;color:#5c7264}
+.sem-badge b{font:700 22px 'DM Mono',monospace;color:#224835}
+.sem-badge span{font-size:10px;color:#7e8c83}
+.sem-badge.hot{background:#fce7d2;border-color:#c6723b}
+.sem-badge.hot b{color:#964312}
+.pv-slots{display:flex;gap:8px;padding:10px 12px;border:1.5px dashed #b4c8b8;border-radius:9px;background:#fafbf6}
+.pv-slot{width:64px;height:58px;border-radius:7px;border:1.5px solid #d8dfd6;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:#8e9990}
+.pv-slot.filled{background:#e5f2e8;border-color:#6ea37f;color:#214e36;font-weight:700}
+.pv-slot.hot{background:#fce7d2;border-color:#c6723b;color:#8f4112;font-weight:700}
+
+/* SR dual window */
+.sr-row{display:flex;flex-direction:column;gap:6px;background:#fffdfa;border:1px solid #e0e2d8;border-radius:7px;padding:9px 11px}
+.sr-row>b{font-size:11.5px;color:#355343}
+
+@media(max-width:960px){
+  .lab-layout-v2{grid-template-columns:1fr}
+  .lab-menu-v2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-height:220px}
+  .viz-split{grid-template-columns:1fr}
+  .lab-exam-bar{flex-direction:column;align-items:stretch}
+  .lab-practice-btn{width:100%;text-align:center}
+}
+@media(max-width:580px){
+  .lab-menu-v2{grid-template-columns:repeat(2,minmax(0,1fr));max-height:205px}
+  .lab-card-v2{padding:15px 13px}
+  .bit-bar{flex-direction:column}
+  .viz-bar-col{min-width:34px}
+}

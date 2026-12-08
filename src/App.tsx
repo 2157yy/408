@@ -228,6 +228,11 @@ function App() {
 
   // 408 Study View state
   const [labTarget, setLabTarget] = useState('dijkstra');
+  const [textbookTarget, setTextbookTarget] = useState<{ subjectKey: string; chapter: number | null; nonce: number }>({
+    subjectKey: 'ds',
+    chapter: null,
+    nonce: 0,
+  });
   const [term, setTerm] = useState('');
   const [subject, setSubject] = useState('');
   const [chapterFilter, setChapterFilter] = useState<{ chapter: number; title: string } | null>(null);
@@ -492,6 +497,47 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
+  const handlePracticeFromLab = useCallback(
+    (subjectLabel: string, chapter: number, keyword: string) => {
+      setSubject(subjectLabel);
+      setYear('');
+      setKind('');
+      setOnlyUnmastered(false);
+      const kw = keyword.trim().toLowerCase();
+      const hasKwMatch =
+        kw.length > 0 &&
+        questions.some((q) => {
+          if (q.subject !== subjectLabel) return false;
+          const hay = `${q.id} ${q.summary} ${q.prompt ?? ''} ${q.familyTitle} ${q.bookRef}`.toLowerCase();
+          return hay.includes(kw);
+        });
+      if (hasKwMatch) {
+        setChapterFilter(null);
+        setTerm(keyword);
+      } else {
+        setTerm('');
+        setChapterFilter({ chapter, title: `第 ${chapter} 章` });
+      }
+      setMainSubject('408');
+      setFour08View('study');
+      window.location.hash = '#/408';
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [questions]
+  );
+
+  const handleJumpToTextbook = useCallback((q: Question) => {
+    setTextbookTarget((prev) => ({
+      subjectKey: q.subjectKey || 'ds',
+      chapter: inferQuestionChapter(q),
+      nonce: prev.nonce + 1,
+    }));
+    setMainSubject('408');
+    setFour08View('textbook');
+    window.location.hash = '#/408/textbook';
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const handleEngSubViewChange = useCallback((v: EnglishSubView | 'exam') => {
     setEngSubView(v);
   }, []);
@@ -612,7 +658,7 @@ function App() {
                   className={four08View === 'lab' ? 'active' : ''}
                   onClick={() => go408('lab')}
                 >
-                  算法动画实验室 (18讲)
+                  算法动画实验室 (28讲)
                 </button>
               </div>
             )}
@@ -719,7 +765,7 @@ function App() {
                 <div className="eyebrow">408 COMPUTER SCIENCE · 2027 WANGDAO EDITION</div>
                 <h1>一题一页，慢慢想明白。</h1>
                 <p>
-                  围绕 <code>book/</code> 四本 2027 王道教材构建：先独立推演真题卡，再对照教材章节考纲、原书图解与 18 讲交互动画。
+                  围绕 <code>book/</code> 四本 2027 王道教材构建：先独立推演真题卡，再对照教材章节考纲、55 张原书图解与 28 讲交互动画。
                 </p>
               </div>
               <div className="hero-stats">
@@ -741,9 +787,9 @@ function App() {
                 <span>02</span> 王道 2027 考纲知识库
               </button>
               <button type="button" className={four08View === 'lab' ? 'selected' : ''} onClick={() => go408('lab')}>
-                <span>03</span> 动画实验室 (18讲)
+                <span>03</span> 动画实验室 (28讲)
               </button>
-              <span className="tabs-note">四本 2027 王道教材 · 章节考纲 + 真题图解</span>
+              <span className="tabs-note">四本 2027 王道教材 · 55 张原书图解 + 28 讲动画</span>
             </nav>
 
             {four08View === 'study' ? (
@@ -1025,9 +1071,9 @@ function App() {
                         <button
                           type="button"
                           className="textbook-jump-link"
-                          onClick={() => go408('textbook')}
+                          onClick={() => handleJumpToTextbook(current)}
                         >
-                          对照 2027 王道教材考纲 ↗
+                          定位 2027 王道教材对应章节 ↗
                         </button>
                       </div>
 
@@ -1150,8 +1196,11 @@ function App() {
             ) : four08View === 'textbook' ? (
               <Suspense fallback={<div className="empty-state"><h2>正在加载 2027 王道教材考纲知识库…</h2></div>}>
                 <TextbookKnowledgeView
+                  key={textbookTarget.nonce}
                   questions={questions}
                   mastered={mastered}
+                  initialSubjectKey={textbookTarget.subjectKey}
+                  focusChapter={textbookTarget.chapter}
                   onPracticeChapter={handlePracticeChapter}
                   onOpenLab={handleOpenLab}
                   onZoomFigure={(file) => setZoom(file)}
@@ -1159,7 +1208,7 @@ function App() {
               </Suspense>
             ) : (
               <Suspense fallback={<div className="empty-state"><h2>正在装订动画实验室…</h2></div>}>
-                <AnimationLab initialDemo={labTarget} />
+                <AnimationLab initialDemo={labTarget} onPracticeTopic={handlePracticeFromLab} />
               </Suspense>
             )}
           </div>

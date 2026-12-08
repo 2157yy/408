@@ -32,6 +32,8 @@ interface TextbookBook {
 interface TextbookKnowledgeViewProps {
   questions: Question[];
   mastered: Set<string>;
+  initialSubjectKey?: string;
+  focusChapter?: number | null;
   onPracticeChapter: (subject: string, chapter: number, chapterTitle: string) => void;
   onOpenLab: (demoId: string) => void;
   onZoomFigure: (file: string) => void;
@@ -53,15 +55,31 @@ function loadTextbookOutline(): Promise<TextbookBook[]> {
 export function TextbookKnowledgeView({
   questions,
   mastered,
+  initialSubjectKey,
+  focusChapter,
   onPracticeChapter,
   onOpenLab,
   onZoomFigure,
 }: TextbookKnowledgeViewProps) {
   const [books, setBooks] = useState<TextbookBook[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeKey, setActiveKey] = useState('ds');
+  const [activeKey, setActiveKey] = useState(initialSubjectKey || 'ds');
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    if (initialSubjectKey) {
+      setActiveKey(initialSubjectKey);
+      setSearch('');
+      if (focusChapter) {
+        const chKey = `${initialSubjectKey}-${focusChapter}`;
+        setExpandedChapters((prev) => ({ ...prev, [chKey]: true }));
+        window.setTimeout(() => {
+          document.getElementById(`tb-ch-${chKey}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
+    }
+  }, [initialSubjectKey, focusChapter]);
 
   useEffect(() => {
     let alive = true;
@@ -152,7 +170,7 @@ export function TextbookKnowledgeView({
           <h1>2027 王道教材考纲知识库</h1>
           <p>
             完整提取 <code>book/</code> 下四本 2027 王道 408 高清教材的全部 26 章目录与 PDF 精准页码，
-            串联历年 200 道真题、高频易错点、原书图解与 18 个交互动画。
+            串联历年 200 道真题、高频易错点、55 张原书图解与 28 讲交互动画。
           </p>
         </div>
       </div>
@@ -217,7 +235,7 @@ export function TextbookKnowledgeView({
               const pct = stat.total > 0 ? Math.round((stat.mastered / stat.total) * 100) : 0;
 
               return (
-                <article key={chKey} className="tb-chapter-card">
+                <article key={chKey} id={`tb-ch-${chKey}`} className="tb-chapter-card">
                   <div className="tb-chapter-head">
                     <div className="tb-chapter-title-wrap">
                       <div className="tb-chapter-badges">
