@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Link2,
   Lock,
   RotateCcw,
   Send,
@@ -15,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
-import type { AIReport, AttemptRecord, DictResult, ExamDraft, ExamPaper } from '../types';
+import type { AIReport, AttemptRecord, DictResult, ExamDraft, ExamPaper, MatchedPhrase } from '../types';
 import { DictPopover } from './DictPopover';
 import { ExamTimer } from './ExamTimer';
 import { InteractiveText, type SentenceClickPayload, type WordClickPayload } from './InteractiveText';
@@ -91,6 +92,15 @@ export const ExamView: React.FC<ExamViewProps> = ({
   // Sentence collect modal state
   const [sentenceModal, setSentenceModal] = useState<SentenceClickPayload | null>(null);
 
+  // Plan B: Free multi-word phrase selection pill state
+  const [selectionPill, setSelectionPill] = useState<{
+    text: string;
+    rect: DOMRect;
+    sentence: string;
+    sectionLabel: string;
+  } | null>(null);
+
+  const paperSheetRef = useRef<HTMLElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const loadedRef = useRef(false);
   const dirtyDraftRef = useRef(false);
@@ -239,9 +249,112 @@ export const ExamView: React.FC<ExamViewProps> = ({
     scheduleDraftSave(next);
   };
 
-  // Click any English word -> instant Kaoyan lookup + auto-save into 生词本!
+  // Plan B: Detect multi-word (2–7 English words) drag/touch selection inside the exam sheet
+  useEffect(() => {
+    if (mode !== 'word') {
+      setSelectionPill(null);
+      return;
+    }
+
+    let selTimer: number | null = null;
+
+    const evaluateSelection = () => {
+      const sheet = paperSheetRef.current;
+      if (!sheet) return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        setSelectionPill(null);
+        return;
+      }
+
+      const raw = sel.toString().replace(/\s+/g, ' ').trim();
+      if (!raw || raw.length > 85 || /[\r\n]/.test(sel.toString())) {
+        setSelectionPill(null);
+        return;
+      }
+
+      // Must contain 2 to 7 English words and live inside our interactive exam text
+      const words = raw.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || [];
+      if (words.length < 2 || words.length > 7) {
+        setSelectionPill(null);
+        return;
+      }
+
+      const range = sel.getRangeAt(0);
+      const commonNode = range.commonAncestorContainer;
+      const hostEl = commonNode.nodeType === Node.ELEMENT_NODE
+        ? (commonNode as HTMLElement)
+        : commonNode.parentElement;
+      if (!hostEl || !sheet.contains(hostEl)) {
+        setSelectionPill(null);
+        return;
+      }
+      if (hostEl.closest('textarea, input, button.option-btn, .dict-popover')) {
+        // Allow selection inside option text spans, skip textareas/inputs/popover
+        if (hostEl.closest('textarea, input, .dict-popover')) {
+          setSelectionPill(null);
+          return;
+        }
+      }
+      const itxRoot = hostEl.closest('.itx-root') as HTMLElement | null;
+      if (!itxRoot) {
+        setSelectionPill(null);
+        return;
+      }
+
+      const rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        setSelectionPill(null);
+        return;
+      }
+
+      const sentEl = hostEl.closest('.sentence-unit') as HTMLElement | null;
+      const sentenceText = (sentEl?.textContent || itxRoot.textContent || raw)
+        .replace(/[★☆]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const sectionLabel = itxRoot.dataset.sectionLabel || `${year}年真题`;
+
+      setSelectionPill({
+        text: raw,
+        rect,
+        sentence: sentenceText,
+        sectionLabel,
+      });
+    };
+
+    const onMouseUp = () => {
+      if (selTimer) window.clearTimeout(selTimer);
+      selTimer = window.setTimeout(evaluateSelection, 20);
+    };
+
+    const onSelectionChange = () => {
+      if (selTimer) window.clearTimeout(selTimer);
+      selTimer = window.setTimeout(evaluateSelection, 260);
+    };
+
+    const onScrollOrKey = (e: Event) => {
+      if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return;
+      setSelectionPill(null);
+    };
+
+    document.addEventListener('mouseup', onMouseUp);
+    document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('scroll', onScrollOrKey, { passive: true });
+    window.addEventListener('keydown', onScrollOrKey);
+    return () => {
+      if (selTimer) window.clearTimeout(selTimer);
+      document.removeEventListener('mouseup', onMouseUp);
+      document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('scroll', onScrollOrKey);
+      window.removeEventListener('keydown', onScrollOrKey);
+    };
+  }, [mode, year]);
+
+  // Click any English word -> Plan A context-aware phrase detection + instant Kaoyan lookup
   const handleWordClick = useCallback(
     async (payload: WordClickPayload) => {
+      setSelectionPill(null);
       setDictState({
         data: null,
         loading: true,
@@ -254,15 +367,16 @@ export const ExamView: React.FC<ExamViewProps> = ({
         starred: false,
       });
       try {
-        const saved = await api.saveVocab({
+        const res = await api.clickWordInContext({
           word: payload.word,
           displayWord: payload.displayWord,
+          wordIndex: payload.wordIndex,
           year,
           sectionLabel: payload.sectionLabel,
           sentence: payload.sentence,
         });
         setDictState({
-          data: saved.dict,
+          data: res.dict,
           loading: false,
           rect: payload.rect,
           sentence: payload.sentence,
@@ -270,23 +384,144 @@ export const ExamView: React.FC<ExamViewProps> = ({
           sectionLabel: payload.sectionLabel,
           paragraphIndex: payload.paragraphIndex,
           paragraphTranslation: payload.paragraphTranslation,
-          starred: Boolean(saved.item.starred),
+          starred: Boolean(res.item?.starred),
         });
-        setSavedVocabSet((prev) => {
-          const next = new Set(prev);
-          next.add(payload.word);
-          if (saved.dict.lemma) next.add(saved.dict.lemma);
-          return next;
-        });
-        onDataChanged();
+        if (res.autoSavedWord) {
+          setSavedVocabSet((prev) => {
+            const next = new Set(prev);
+            next.add(payload.word);
+            if (res.dict.lemma) next.add(res.dict.lemma);
+            return next;
+          });
+          onDataChanged();
+        }
       } catch {
-        // Fallback read-only lookup
         const looked = await api.lookupWord(payload.word).catch(() => null);
         setDictState((prev) => ({ ...prev, data: looked, loading: false }));
       }
     },
     [year, onDataChanged]
   );
+
+  // Plan B: Click floating pill to look up free multi-word selected phrase
+  const handleLookupSelectedPhrase = useCallback(async () => {
+    if (!selectionPill) return;
+    const { text, rect, sentence, sectionLabel } = selectionPill;
+    setSelectionPill(null);
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      // ignore
+    }
+    setDictState({
+      data: null,
+      loading: true,
+      rect,
+      sentence,
+      sectionId: 'phrase',
+      sectionLabel,
+      paragraphIndex: 0,
+      paragraphTranslation: '',
+      starred: false,
+    });
+    try {
+      const result = await api.lookupPhrase(text);
+      setDictState({
+        data: result,
+        loading: false,
+        rect,
+        sentence,
+        sectionId: 'phrase',
+        sectionLabel,
+        paragraphIndex: 0,
+        paragraphTranslation: '',
+        starred: false,
+      });
+    } catch {
+      setDictState((prev) => ({ ...prev, loading: false }));
+    }
+  }, [selectionPill]);
+
+  // Save a context-matched Kaoyan phrase (Plan A) into 生词本
+  const handleSaveMatchedPhrase = useCallback(
+    async (mp: MatchedPhrase) => {
+      try {
+        await api.savePhrase({
+          phrase: mp.phrase,
+          surface: mp.surface,
+          meaning: mp.meaning,
+          group: mp.group,
+          example: mp.example,
+          isHighFreq: true,
+          year,
+          sectionLabel: dictState.sectionLabel,
+          sentence: dictState.sentence,
+        });
+        setSavedVocabSet((prev) => new Set(prev).add(mp.phrase));
+        setDictState((prev) => {
+          if (!prev.data) return prev;
+          return {
+            ...prev,
+            data: {
+              ...prev.data,
+              matchedPhrases: (prev.data.matchedPhrases || []).map((x) =>
+                x.phrase === mp.phrase ? { ...x, inVocab: true } : x
+              ),
+            },
+          };
+        });
+        onDataChanged();
+        onToast(`已将词组 "${mp.phrase}" 收入《考研生词本》！`);
+      } catch {
+        onToast('收藏词组失败，请稍后重试');
+      }
+    },
+    [year, dictState.sectionLabel, dictState.sentence, onDataChanged, onToast]
+  );
+
+  // Save the primary entry inside DictPopover (either a free selected phrase OR an unsaved function word)
+  const handleSaveCurrentPopoverEntry = useCallback(async () => {
+    const d = dictState.data;
+    if (!d) return;
+    try {
+      if (d.isPhrase) {
+        await api.savePhrase({
+          phrase: d.lemma || d.word,
+          surface: d.displayWord || d.word,
+          meaning: d.kaoyanCore || d.meaning,
+          group: d.phraseGroup || '自选短语',
+          isHighFreq: Boolean(d.isHighFreq),
+          year,
+          sectionLabel: dictState.sectionLabel,
+          sentence: dictState.sentence,
+        });
+        const key = (d.lemma || d.word).toLowerCase();
+        setSavedVocabSet((prev) => new Set(prev).add(key));
+        setDictState((prev) => (prev.data ? { ...prev, data: { ...prev.data, inVocab: true } } : prev));
+        onDataChanged();
+        onToast(`已将短语 "${d.displayWord || d.word}" 收入《考研生词本》！`);
+      } else {
+        const saved = await api.saveVocab({
+          word: d.word,
+          displayWord: d.displayWord || d.word,
+          year,
+          sectionLabel: dictState.sectionLabel,
+          sentence: dictState.sentence,
+        });
+        setSavedVocabSet((prev) => {
+          const next = new Set(prev);
+          next.add(d.word);
+          if (saved.dict.lemma) next.add(saved.dict.lemma);
+          return next;
+        });
+        setDictState((prev) => (prev.data ? { ...prev, data: { ...prev.data, inVocab: true } } : prev));
+        onDataChanged();
+        onToast(`已将单词 "${d.lemma || d.word}" 收入《考研生词本》`);
+      }
+    } catch {
+      onToast('收藏失败，请稍后重试');
+    }
+  }, [dictState.data, dictState.sectionLabel, dictState.sentence, year, onDataChanged, onToast]);
 
   const handleSentenceClick = useCallback((payload: SentenceClickPayload) => {
     setDictState((prev) => ({ ...prev, rect: null }));
@@ -554,7 +789,8 @@ export const ExamView: React.FC<ExamViewProps> = ({
             <div>
               💡 <strong>操作贴士：</strong>
             </div>
-            <div>• 点击任意英文单词立即弹出考研词义并自动入生词本</div>
+            <div>• 单击英文单词即译考研词义，同时自动探测所在固定词组</div>
+            <div>• 划选 2–7 个连续英文词可自由查询并收藏任意短语</div>
             <div>• 按 <kbd style={{ padding: '1px 4px', border: '1px solid #cbbba0', borderRadius: '3px' }}>S</kbd> 切换选句模式，点击句子收入长难句本</div>
             <div>• 右键选项可划线排除干扰项</div>
           </div>
@@ -575,7 +811,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
         </aside>
 
         {/* Full Archival Exam Sheet */}
-        <article className="paper-sheet">
+        <article className="paper-sheet" ref={paperSheetRef}>
           <div className="paper-masthead">
             <h1>{exam.title}</h1>
             <div className="paper-masthead-sub">
@@ -1387,15 +1623,37 @@ export const ExamView: React.FC<ExamViewProps> = ({
         </article>
       </div>
 
-      {/* Floating Kaoyan Dictionary Popover */}
+      {/* Plan B: Floating Free Multi-Word Selection Phrase Pill */}
+      {selectionPill && !dictState.rect && (
+        <button
+          type="button"
+          className="selection-phrase-pill"
+          style={{
+            top: Math.max(12, selectionPill.rect.top - 44),
+            left: Math.max(12, Math.min(window.innerWidth - 240, selectionPill.rect.left + selectionPill.rect.width / 2 - 105)),
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleLookupSelectedPhrase}
+        >
+          <Link2 size={14} />
+          <span>
+            查短语：{selectionPill.text.length > 26 ? `${selectionPill.text.slice(0, 26)}…` : selectionPill.text}
+          </span>
+        </button>
+      )}
+
+      {/* Floating Kaoyan Dictionary & Phrase Popover */}
       <DictPopover
         data={dictState.data}
         loading={dictState.loading}
         anchorRect={dictState.rect}
         contextSentence={dictState.sentence}
         starred={dictState.starred}
+        savedVocabSet={savedVocabSet}
         onClose={() => setDictState((prev) => ({ ...prev, rect: null }))}
         onToggleStar={handleToggleStarDictWord}
+        onSaveMatchedPhrase={handleSaveMatchedPhrase}
+        onSaveCurrentEntry={handleSaveCurrentPopoverEntry}
         onCollectSentence={() => {
           const { sentence, sectionId, sectionLabel, paragraphIndex, paragraphTranslation } = dictState;
           setDictState((prev) => ({ ...prev, rect: null }));

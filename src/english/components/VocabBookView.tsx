@@ -26,7 +26,7 @@ interface VocabBookViewProps {
   onDataChanged: () => void;
 }
 
-type VocabFilter = 'all' | 'unmastered' | 'mastered' | 'trap' | 'highfreq' | 'starred';
+type VocabFilter = 'all' | 'unmastered' | 'mastered' | 'phrase' | 'trap' | 'highfreq' | 'starred';
 
 export const VocabBookView: React.FC<VocabBookViewProps> = ({
   onBack,
@@ -67,6 +67,7 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
     return items.filter((it) => {
       if (filter === 'unmastered' && it.mastery === 'mastered') return false;
       if (filter === 'mastered' && it.mastery !== 'mastered') return false;
+      if (filter === 'phrase' && it.pos !== '词组' && !it.word.includes(' ')) return false;
       if (filter === 'trap' && !it.isSecondaryTrap && !it.dict?.secondaryTrap) return false;
       if (filter === 'highfreq' && !it.isHighFreq && !it.dict?.isHighFreq) return false;
       if (filter === 'starred' && !it.starred) return false;
@@ -150,6 +151,7 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
 
   const currentCard = filtered[cardIndex] || null;
   const masteredCount = items.filter((i) => i.mastery === 'mastered').length;
+  const phraseCount = items.filter((i) => i.pos === '词组' || i.word.includes(' ')).length;
   const trapCount = items.filter((i) => i.isSecondaryTrap || i.dict?.secondaryTrap).length;
   const highFreqCount = items.filter((i) => i.isHighFreq || i.dict?.isHighFreq).length;
 
@@ -166,7 +168,7 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
               考研生词本
             </h1>
             <div style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>
-              已收录 {items.length} 词 · 已掌握 {masteredCount} 词 · 含熟词僻义 {trapCount} 词 · 十年高频词 {highFreqCount} 词
+              已收录 {items.length} 条（含词组 {phraseCount} 条）· 已掌握 {masteredCount} · 熟词僻义 {trapCount} · 十年高频 {highFreqCount}
             </div>
           </div>
         </div>
@@ -195,6 +197,7 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
             ['all', `全部 (${items.length})`],
             ['unmastered', `待复习 (${items.length - masteredCount})`],
             ['mastered', `已掌握 (${masteredCount})`],
+            ['phrase', `🔗 词组短语 (${phraseCount})`],
             ['trap', `⚠️ 熟词僻义 (${trapCount})`],
             ['highfreq', `🔥 十年高频 (${highFreqCount})`],
             ['starred', `⭐ 已标星 (${items.filter((i) => i.starred).length})`],
@@ -244,7 +247,15 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
             <span>点击查询次数：{currentCard.clickCount} · 复习 {currentCard.reviewCount} 次</span>
           </div>
 
-          <div style={{ fontFamily: 'var(--font-serif-en)', fontSize: '42px', fontWeight: 700, color: 'var(--ink)', marginBottom: '8px' }}>
+          <div
+            style={{
+              fontFamily: 'var(--font-serif-en)',
+              fontSize: currentCard.word.includes(' ') ? '32px' : '42px',
+              fontWeight: 700,
+              color: 'var(--ink)',
+              marginBottom: '8px',
+            }}
+          >
             {currentCard.word}
           </div>
 
@@ -252,7 +263,13 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
             <button type="button" className="icon-btn" onClick={() => speakWord(currentCard.word)}>
               <Volume2 size={15} /> 朗读发音
             </button>
-            {currentCard.pos && <span className="kaoyan-tag pos" style={{ alignSelf: 'center' }}>{currentCard.pos}</span>}
+            {(currentCard.pos === '词组' || currentCard.word.includes(' ')) ? (
+              <span className="kaoyan-tag phrase" style={{ alignSelf: 'center' }}>
+                🔗 {currentCard.dict?.phraseGroup || '考研词组'}
+              </span>
+            ) : (
+              currentCard.pos && <span className="kaoyan-tag pos" style={{ alignSelf: 'center' }}>{currentCard.pos}</span>
+            )}
             {(currentCard.isSecondaryTrap || currentCard.dict?.secondaryTrap) && (
               <span className="kaoyan-tag trap" style={{ alignSelf: 'center' }}>
                 <AlertTriangle size={12} /> 熟词僻义
@@ -393,10 +410,14 @@ export const VocabBookView: React.FC<VocabBookViewProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontFamily: 'var(--font-serif-en)', fontSize: '23px', fontWeight: 700 }}>
+                      <span style={{ fontFamily: 'var(--font-serif-en)', fontSize: it.word.includes(' ') ? '20px' : '23px', fontWeight: 700 }}>
                         {it.word}
                       </span>
-                      {it.pos && <span className="kaoyan-tag pos">{it.pos}</span>}
+                      {(it.pos === '词组' || it.word.includes(' ')) ? (
+                        <span className="kaoyan-tag phrase">🔗 {d?.phraseGroup || '词组'}</span>
+                      ) : (
+                        it.pos && <span className="kaoyan-tag pos">{it.pos}</span>
+                      )}
                       <span
                         className="kaoyan-tag"
                         style={{

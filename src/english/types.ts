@@ -199,12 +199,24 @@ export interface DictEntryRaw {
   attitudeRole?: string;
 }
 
+export interface MatchedPhrase {
+  phrase: string;
+  surface: string;
+  meaning: string;
+  group: string;
+  example?: string;
+  inVocab?: boolean;
+}
+
 export interface DictResult extends DictEntryRaw {
   word: string;
   lemma: string;
   displayWord?: string;
   parts?: DictResult[];
   inVocab?: boolean;
+  isPhrase?: boolean;
+  phraseGroup?: string;
+  matchedPhrases?: MatchedPhrase[];
 }
 
 export interface VocabItem {

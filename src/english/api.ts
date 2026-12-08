@@ -7,6 +7,14 @@
 
 import { cloudSync, type CloudUser } from '../cloudSync';
 import { computeAnalytics, generateAIDiagnosticReport } from './aiEngine';
+import {
+  buildPhraseIndex,
+  detectContextPhrases,
+  FUNCTION_WORDS,
+  resolveFreePhrase,
+  type PhraseEntryRaw,
+  type PhraseIndex,
+} from './phraseEngine';
 import { analyzeSentence } from './sentenceAnalyzer';
 import type {
   AIReport,
@@ -120,6 +128,7 @@ const examPromises = new Map<number, Promise<ExamPaper>>();
 let qHintsPromise: Promise<Record<string, Record<string, string>>> | null = null;
 let dictPromise: Promise<{ entries: Record<string, DictEntryRaw>; inflections: Record<string, string> }> | null = null;
 let dictCache: { entries: Record<string, DictEntryRaw>; inflections: Record<string, string> } | null = null;
+let phrasePromise: Promise<PhraseIndex | null> | null = null;
 let refPromise: Promise<KaoyanReference> | null = null;
 
 function currentStorageKey(): string {
@@ -435,6 +444,37 @@ function loadDict() {
   return dictPromise;
 }
 
+function lemmatizeWithDict(
+  rawWord: string,
+  dict: { entries: Record<string, DictEntryRaw>; inflections: Record<string, string> }
+): string {
+  const cleaned = rawWord.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+  if (!cleaned) return '';
+  if (dict.inflections[cleaned]) return dict.inflections[cleaned];
+  if (IRREGULAR_LEMMAS[cleaned]) return IRREGULAR_LEMMAS[cleaned];
+  if (dict.entries[cleaned]) return cleaned;
+  const hit = lookupSingleWord(cleaned, dict);
+  return hit ? hit.lemma : cleaned;
+}
+
+function loadPhrases(): Promise<PhraseIndex | null> {
+  if (!phrasePromise) {
+    phrasePromise = Promise.all([
+      loadDict(),
+      fetch('/english/data/kaoyan-phrases.json').then((r) => {
+        if (!r.ok) return [] as PhraseEntryRaw[];
+        return r.json() as Promise<PhraseEntryRaw[]>;
+      }),
+    ])
+      .then(([dict, rawList]) => {
+        if (!rawList.length) return null;
+        return buildPhraseIndex(rawList, (w) => lemmatizeWithDict(w, dict));
+      })
+      .catch(() => null);
+  }
+  return phrasePromise;
+}
+
 function loadReference() {
   if (!refPromise) {
     refPromise = fetch('/english/data/kaoyan-reference.json').then((r) => {
@@ -675,10 +715,28 @@ export const api = {
   },
 
   async getVocab(): Promise<{ items: VocabItem[] }> {
-    const dict = await loadDict();
+    const [dict, phraseIdx] = await Promise.all([loadDict(), loadPhrases()]);
     const store = getStore();
     const items = Object.values(store.vocab || {})
       .map((item) => {
+        const isPhraseEntry = item.pos === '词组' || item.word.includes(' ');
+        if (isPhraseEntry) {
+          const phraseExact = phraseIdx?.exactKey.get(item.word.toLowerCase());
+          const d: DictResult = {
+            word: item.word,
+            lemma: item.word,
+            displayWord: item.surfaceForm || item.word,
+            pos: '词组',
+            meaning: item.meaning || phraseExact?.m || '',
+            kaoyanCore: item.kaoyanCore || item.meaning || phraseExact?.m || '',
+            tip: item.tip || (phraseExact?.e ? `例句：${phraseExact.e}` : ''),
+            isHighFreq: item.isHighFreq || Boolean(phraseExact),
+            isPhrase: true,
+            phraseGroup: phraseExact?.g || '考研词组',
+            inVocab: true,
+          };
+          return { ...item, dict: d };
+        }
         const d = dict.entries[item.word]
           ? ({ word: item.word, lemma: item.word, ...dict.entries[item.word] } as DictResult)
           : resolveKaoyanWord(item.word, dict);
@@ -686,6 +744,148 @@ export const api = {
       })
       .sort((a, b) => new Date(b.lastClickedAt).getTime() - new Date(a.lastClickedAt).getTime());
     return { items };
+  },
+
+  /**
+   * Plan A: Context-aware word click.
+   * Resolves the clicked word AND detects any multi-word Kaoyan phrase (contiguous or splittable)
+   * covering the clicked position in the sentence.
+   * Smart protection: clicking a bare function word/preposition inside a matched phrase (e.g. "for" in "accounts for")
+   * does NOT clutter 生词本 with "for" — user sees the phrase prominently and can save the phrase in one tap.
+   */
+  async clickWordInContext(payload: {
+    word: string;
+    displayWord?: string;
+    wordIndex?: number;
+    year?: number;
+    sectionLabel?: string;
+    sentence?: string;
+  }): Promise<{ item: VocabItem | null; dict: DictResult; autoSavedWord: boolean }> {
+    const [dict, phraseIdx] = await Promise.all([loadDict(), loadPhrases()]);
+    const looked = resolveKaoyanWord(payload.word, dict);
+    const key = looked.lemma || payload.word.toLowerCase();
+    const store = getStore();
+
+    const matchedPhrases =
+      phraseIdx && payload.sentence
+        ? detectContextPhrases(
+            payload.sentence,
+            typeof payload.wordIndex === 'number' ? payload.wordIndex : -1,
+            payload.displayWord || payload.word,
+            (w) => lemmatizeWithDict(w, dict),
+            phraseIdx,
+            store.vocab || {}
+          )
+        : [];
+
+    const isFuncWordInPhrase =
+      matchedPhrases.length > 0 &&
+      (FUNCTION_WORDS.has(key) || FUNCTION_WORDS.has((payload.word || '').toLowerCase()));
+
+    if (isFuncWordInPhrase) {
+      return {
+        item: store.vocab[key] || null,
+        dict: {
+          ...looked,
+          inVocab: Boolean(store.vocab[key]),
+          matchedPhrases,
+        },
+        autoSavedWord: false,
+      };
+    }
+
+    const saved = await this.saveVocab({
+      word: payload.word,
+      displayWord: payload.displayWord,
+      year: payload.year,
+      sectionLabel: payload.sectionLabel,
+      sentence: payload.sentence,
+    });
+    return {
+      item: saved.item,
+      dict: { ...saved.dict, matchedPhrases },
+      autoSavedWord: true,
+    };
+  },
+
+  /**
+   * Plan B: Free multi-word phrase selection lookup (2–7 English words).
+   */
+  async lookupPhrase(selectedText: string): Promise<DictResult> {
+    const [dict, phraseIdx] = await Promise.all([loadDict(), loadPhrases()]);
+    const store = getStore();
+    const fallbackIdx = phraseIdx || buildPhraseIndex([], (w) => lemmatizeWithDict(w, dict));
+    return resolveFreePhrase(
+      selectedText,
+      (w) => lemmatizeWithDict(w, dict),
+      fallbackIdx,
+      (w) => resolveKaoyanWord(w, dict),
+      store.vocab || {}
+    );
+  },
+
+  /**
+   * Save a matched Kaoyan phrase or custom selected phrase into 生词本 (synced to D1).
+   */
+  async savePhrase(payload: {
+    phrase: string;
+    surface?: string;
+    meaning: string;
+    group?: string;
+    example?: string;
+    isHighFreq?: boolean;
+    year?: number;
+    sectionLabel?: string;
+    sentence?: string;
+  }): Promise<{ item: VocabItem }> {
+    const key = payload.phrase.trim().toLowerCase().replace(/\s+/g, ' ');
+    const now = new Date().toISOString();
+
+    const item = updateStore((store) => {
+      const existing = store.vocab[key];
+      const ctx =
+        payload.year && payload.sentence
+          ? {
+              year: payload.year,
+              sectionLabel: payload.sectionLabel || '',
+              sentence: payload.sentence.slice(0, 320),
+              surface: payload.surface || payload.phrase,
+            }
+          : null;
+
+      if (existing) {
+        existing.clickCount = (existing.clickCount || 1) + 1;
+        existing.lastClickedAt = now;
+        if (ctx && !existing.contexts.some((c) => c.year === ctx.year && c.sentence === ctx.sentence)) {
+          existing.contexts.unshift(ctx);
+          existing.contexts = existing.contexts.slice(0, 8);
+        }
+        return existing;
+      }
+
+      const entry: VocabItem = {
+        word: key,
+        surfaceForm: payload.surface || payload.phrase,
+        pos: '词组',
+        meaning: payload.meaning,
+        kaoyanCore: payload.meaning,
+        tip: payload.example ? `例句：${payload.example}` : payload.group ? `分类：${payload.group}` : '',
+        isHighFreq: payload.isHighFreq ?? true,
+        isSecondaryTrap: false,
+        mastery: 'new',
+        starred: false,
+        note: '',
+        clickCount: 1,
+        reviewCount: 0,
+        createdAt: now,
+        lastClickedAt: now,
+        contexts: ctx ? [ctx] : [],
+      };
+      store.vocab[key] = entry;
+      return entry;
+    });
+
+    return { item };
   },
 
   async saveVocab(payload: {

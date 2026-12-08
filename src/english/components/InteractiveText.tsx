@@ -3,6 +3,7 @@ import React, { memo, useMemo } from 'react';
 export interface WordClickPayload {
   word: string;
   displayWord: string;
+  wordIndex: number;
   sentence: string;
   sectionId: string;
   sectionLabel: string;
@@ -86,6 +87,7 @@ interface ParsedToken {
   kind: 'blank' | 'word' | 'text';
   raw: string;
   norm?: string;
+  wordIdx?: number;
   qNum?: number;
 }
 
@@ -125,14 +127,17 @@ export const InteractiveText: React.FC<InteractiveTextProps> = memo(function Int
     return list.map((sent) => {
       const clean = sent.replace(/\[\[(\d+)\]\]/g, '(__$1__)');
       const rawTokens = sent.match(TOKEN_REGEX) || [sent];
+      let wordCounter = 0;
       const tokens: ParsedToken[] = rawTokens.map((tok) => {
         const bm = tok.match(BLANK_REGEX);
         if (bm) return { kind: 'blank', raw: tok, qNum: Number(bm[1]) };
         if (WORD_REGEX.test(tok)) {
+          const idx = wordCounter++;
           return {
             kind: 'word',
             raw: tok,
             norm: tok.toLowerCase().replace(/[’‘]/g, "'").replace(/'s$/, ''),
+            wordIdx: idx,
           };
         }
         return { kind: 'text', raw: tok };
@@ -193,16 +198,24 @@ export const InteractiveText: React.FC<InteractiveTextProps> = memo(function Int
     }
 
     // 4. Word mode click on any English word token
+    // Skip single-word click if user just dragged to select a multi-word phrase (Plan B)
+    const selStr = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() || '' : '';
+    if (selStr && selStr.split(/\s+/).filter(Boolean).length >= 2) {
+      return;
+    }
+
     const wordEl = target.closest('[data-w]') as HTMLElement | null;
     if (wordEl) {
       e.stopPropagation();
       const sIdx = Number(wordEl.dataset.wsi);
+      const wordIndex = Number(wordEl.dataset.wi ?? -1);
       const norm = wordEl.dataset.w || '';
       const displayWord = wordEl.textContent || norm;
       const ps = parsedSentences[sIdx];
       onWordClick({
         word: norm,
         displayWord,
+        wordIndex,
         sentence: ps ? ps.clean : text,
         sectionId,
         sectionLabel,
@@ -214,7 +227,7 @@ export const InteractiveText: React.FC<InteractiveTextProps> = memo(function Int
   };
 
   return (
-    <span className="itx-root" onClick={handleDelegatedClick}>
+    <span className="itx-root" data-section-label={sectionLabel} onClick={handleDelegatedClick}>
       {parsedSentences.map((ps, sIdx) => {
         const isCollected = savedSentenceSet.has(ps.clean) || savedSentenceSet.has(ps.raw);
         const isSentenceMode = mode === 'sentence' && !disableSentenceBookmark;
@@ -270,6 +283,7 @@ export const InteractiveText: React.FC<InteractiveTextProps> = memo(function Int
                     key={tIdx}
                     data-w={tok.norm}
                     data-wsi={sIdx}
+                    data-wi={tok.wordIdx}
                     className={`word-token${isSaved ? ' saved' : ''}${isActive ? ' active-lookup' : ''}`}
                   >
                     {tok.raw}

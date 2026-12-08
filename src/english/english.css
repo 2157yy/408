@@ -1283,14 +1283,168 @@
 .dict-popover {
   position: fixed;
   z-index: 120;
-  width: 360px;
+  width: 390px;
   max-width: calc(100vw - 24px);
+  max-height: min(76vh, 560px);
+  overflow-y: auto;
   background: #fffdf8;
   border: 1.5px solid var(--brass);
   border-radius: 14px;
   box-shadow: var(--shadow-float);
   padding: 16px 18px;
   animation: popIn 0.16s ease-out;
+}
+
+/* Plan A: Context-Matched Phrase Highlight Card inside DictPopover */
+.dict-phrase-banner {
+  background: linear-gradient(135deg, #eef4fa 0%, #f5efe0 100%);
+  border: 1px solid #c5d4e3;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.dict-phrase-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy);
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+}
+
+.dict-phrase-item {
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid #d7dee6;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.dict-phrase-item + .dict-phrase-item {
+  margin-top: 7px;
+}
+
+.dict-phrase-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dict-phrase-head {
+  font-family: var(--font-serif-en);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.dict-phrase-surface {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  background: var(--paper-warm);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.dict-phrase-meaning {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.dict-phrase-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--navy);
+  background: var(--navy);
+  color: #fcf9f2;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dict-phrase-save-btn:hover {
+  background: #28466a;
+}
+
+.dict-phrase-save-btn.saved {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+/* Plan B: Free Multi-Word Selection Floating Pill & Breakdown */
+.selection-phrase-pill {
+  position: fixed;
+  z-index: 130;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 99px;
+  border: 1.5px solid #d7b269;
+  background: #1f3652;
+  color: #fcf9f2;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 22px rgba(20, 32, 48, 0.28);
+  animation: popIn 0.14s ease-out;
+  white-space: nowrap;
+}
+
+.selection-phrase-pill:hover {
+  background: #2a476c;
+}
+
+.dict-parts-box {
+  background: var(--paper-warm);
+  border: 1px solid var(--paper-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.dict-parts-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-bottom: 5px;
+}
+
+.dict-part-row {
+  display: flex;
+  gap: 8px;
+  line-height: 1.5;
+  padding: 2px 0;
+  border-bottom: 1px dashed rgba(180, 164, 138, 0.35);
+}
+
+.dict-part-row:last-child {
+  border-bottom: none;
+}
+
+.dict-part-row strong {
+  font-family: var(--font-serif-en);
+  color: var(--navy);
+  min-width: 72px;
+  flex-shrink: 0;
+}
+
+.dict-part-row span {
+  color: var(--ink-secondary);
 }
 
 @keyframes popIn {
@@ -1359,6 +1513,12 @@
 .kaoyan-tag.logic {
   background: var(--navy-soft);
   color: var(--navy);
+}
+
+.kaoyan-tag.phrase {
+  background: #e6eff8;
+  color: #1c4470;
+  border: 1px solid rgba(31, 54, 82, 0.25);
 }
 
 .dict-meaning {
