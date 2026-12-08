@@ -299,6 +299,7 @@ export interface QuestionLogEntry {
 
 export interface AIReport {
   id: string;
+  attemptId?: string;
   createdAt: string;
   trigger: string;
   engine: string;

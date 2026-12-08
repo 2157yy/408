@@ -574,6 +574,29 @@ export const ExamView: React.FC<ExamViewProps> = ({
     }
   };
 
+  const handleUndoScopeSubmit = async (scope: string) => {
+    const attemptId = draft.submittedScopes?.[scope] || draft.submittedScopes?.all;
+    if (!attemptId) return;
+    const target = attempts.find((a) => a.id === attemptId);
+    const label = target ? `${target.scopeLabel}（第 ${target.round} 刷，${target.correctCount}/${target.totalQuestions}）` : scope;
+    const ok = window.confirm(
+      `确定撤销「${year}年 · ${label}」这次误交记录吗？\n\n撤销后将从交卷历史与 AI 预测模型中彻底删除本次记录，并清空本篇所选答案以便重新填写。`
+    );
+    if (!ok) return;
+    try {
+      const res = await api.deleteAttempt(attemptId);
+      setAttempts(res.attempts.filter((a) => a.year === year).reverse());
+      setUnlockedScopes(res.unlockedScopes);
+      if (res.draft) setDraft(res.draft);
+      setVisibleTranslations((prev) => ({ ...prev, [scope]: false }));
+      setLatestAIReport(null);
+      onDataChanged();
+      onToast('已撤销该次误交记录并清除对 AI 预测的影响，请重新录入真实答案！');
+    } catch {
+      onToast('撤销失败，请稍后重试');
+    }
+  };
+
   const handleStartNewRound = async () => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
@@ -657,6 +680,18 @@ export const ExamView: React.FC<ExamViewProps> = ({
           >
             <CheckCircle2 size={13} color="var(--navy)" />
             {submittingScope === scope ? '批改中...' : '批改本篇'}
+          </button>
+        )}
+
+        {showGradeBtn && gradedThisRound && Boolean(draft.submittedScopes?.[scope] || draft.submittedScopes?.all) && (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ padding: '5px 10px', fontSize: '12px', color: 'var(--seal-red)', borderColor: '#e6c2be' }}
+            onClick={() => handleUndoScopeSubmit(scope)}
+            title="撤销本次误交记录（同步从 AI 预测中清除，并解锁重填）"
+          >
+            <RotateCcw size={12} /> 撤销误交重填
           </button>
         )}
       </div>

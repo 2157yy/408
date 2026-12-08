@@ -434,6 +434,7 @@ export async function generateAIDiagnosticReport(
 
   return {
     id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    attemptId: latestAttempt?.id,
     createdAt: new Date().toISOString(),
     trigger: latestAttempt
       ? `${latestAttempt.year}年 · ${latestAttempt.scopeLabel}（第${latestAttempt.round}刷）`

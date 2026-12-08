@@ -1227,6 +1227,137 @@ export const api = {
     return { draft };
   },
 
+  async deleteAttempt(attemptId: string): Promise<{
+    analytics: AnalyticsData;
+    reports: AIReport[];
+    attempts: AttemptRecord[];
+    questionLogs: QuestionLogEntry[];
+    draft: ExamDraft | null;
+    unlockedScopes: string[];
+  }> {
+    if (syncTimer) {
+      window.clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+
+    const scopeQNums = (sc: string): number[] => {
+      if (sc === 'all') return Array.from({ length: 45 }, (_, i) => i + 1);
+      if (sc === 'cloze') return Array.from({ length: 20 }, (_, i) => i + 1);
+      if (sc === 'text-1') return [21, 22, 23, 24, 25];
+      if (sc === 'text-2') return [26, 27, 28, 29, 30];
+      if (sc === 'text-3') return [31, 32, 33, 34, 35];
+      if (sc === 'text-4') return [36, 37, 38, 39, 40];
+      if (sc === 'partB') return [41, 42, 43, 44, 45];
+      return [];
+    };
+
+    let affectedYear: number | null = null;
+
+    updateStore((store) => {
+      const target = store.attempts.find((a) => a.id === attemptId);
+      if (!target) return;
+
+      affectedYear = target.year;
+      const yrKey = String(target.year);
+      const targetTrigger = `${target.year}年 · ${target.scopeLabel}（第${target.round}刷）`;
+      const targetTime = new Date(target.submittedAt).getTime();
+
+      // 1. Remove the attempt itself
+      store.attempts = store.attempts.filter((a) => a.id !== attemptId);
+
+      // 2. Remove all questionLogs created by this attempt
+      store.questionLogs = store.questionLogs.filter((ql) => ql.attemptId !== attemptId);
+
+      // 3. Remove auto-generated AI report linked to this attempt
+      store.aiReports = store.aiReports.filter((rep) => {
+        if (rep.attemptId && rep.attemptId === attemptId) return false;
+        if (rep.trigger === targetTrigger) {
+          const repTime = new Date(rep.createdAt).getTime();
+          if (Math.abs(repTime - targetTime) <= 120000) return false;
+        }
+        return true;
+      });
+
+      // 4. Renumber rounds cleanly for remaining attempts of the same (year, scope)
+      const sameScopeAttempts = store.attempts
+        .filter((a) => a.year === target.year && a.scope === target.scope)
+        .sort((a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
+      const roundById = new Map<string, number>();
+      sameScopeAttempts.forEach((a, idx) => {
+        a.round = idx + 1;
+        roundById.set(a.id, idx + 1);
+      });
+      for (const ql of store.questionLogs) {
+        const nextRound = roundById.get(ql.attemptId);
+        if (nextRound !== undefined) ql.round = nextRound;
+      }
+
+      // 5. Unlock draft scope & clean erroneous draft answers if no newer attempt supersedes it
+      const draft = store.drafts[yrKey];
+      const allSubScopes = ['cloze', 'text-1', 'text-2', 'text-3', 'text-4', 'partB'];
+      const scopesToCheck = target.scope === 'all' ? ['all', ...allSubScopes] : [target.scope];
+
+      if (draft) {
+        const submitted = { ...(draft.submittedScopes || {}) };
+        let clearedAny = false;
+        for (const sc of scopesToCheck) {
+          if (submitted[sc] === attemptId) {
+            const fallback = [...store.attempts]
+              .reverse()
+              .find((a) => a.year === target.year && (a.scope === sc || a.scope === 'all'));
+            if (fallback) {
+              submitted[sc] = fallback.id;
+            } else {
+              delete submitted[sc];
+              clearedAny = true;
+              for (const qn of scopeQNums(sc)) {
+                delete draft.answers[String(qn)];
+              }
+            }
+          }
+        }
+        draft.submittedScopes = submitted;
+        if (clearedAny) {
+          draft.updatedAt = new Date().toISOString();
+        }
+        store.drafts[yrKey] = draft;
+      }
+
+      // 6. Recompute unlockedTranslations for that year based on remaining attempts
+      const remainingYearAttempts = store.attempts.filter((a) => a.year === target.year);
+      const nextUnlocked = new Set<string>();
+      for (const a of remainingYearAttempts) {
+        if (a.scope === 'all') {
+          ['cloze', 'text-1', 'text-2', 'text-3', 'text-4', 'partB', 'translation'].forEach((s) => nextUnlocked.add(s));
+        } else {
+          nextUnlocked.add(a.scope);
+        }
+      }
+      store.unlockedTranslations[yrKey] = [...nextUnlocked];
+    }, true);
+
+    const qHints = await loadQHints().catch(() => null);
+    const store = getStore();
+    const analytics = computeAnalytics(store, qHints, dictCache?.entries ?? null);
+    const yrKey = affectedYear !== null ? String(affectedYear) : '';
+
+    return {
+      analytics,
+      reports: store.aiReports || [],
+      attempts: [...(store.attempts || [])].reverse(),
+      questionLogs: [...(store.questionLogs || [])].reverse().slice(0, 450),
+      draft: yrKey ? store.drafts[yrKey] || null : null,
+      unlockedScopes: yrKey ? store.unlockedTranslations[yrKey] || [] : [],
+    };
+  },
+
+  async deleteAIReport(reportId: string): Promise<{ reports: AIReport[] }> {
+    updateStore((store) => {
+      store.aiReports = (store.aiReports || []).filter((r) => r.id !== reportId);
+    }, true);
+    return { reports: getStore().aiReports || [] };
+  },
+
   async getAILog(): Promise<{
     analytics: AnalyticsData;
     reports: AIReport[];
