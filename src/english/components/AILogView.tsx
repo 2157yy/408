@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Trash2,
   TrendingUp,
   XCircle,
 } from 'lucide-react';
@@ -158,6 +159,37 @@ export const AILogView: React.FC<AILogViewProps> = ({
       onToast(`生成失败：${err instanceof Error ? err.message : '请稍后重试'}`);
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleDeleteAttempt = async (attempt: AttemptRecord) => {
+    const ok = window.confirm(
+      `确定删除「${attempt.year}年 · ${attempt.scopeLabel}（第 ${attempt.round} 刷，${attempt.correctCount}/${attempt.totalQuestions}）」这条交卷记录吗？\n\n删除后会自动清除该次答题日志对 AI 预测的影响，并解锁该篇草稿供您重新填入真实答案。`
+    );
+    if (!ok) return;
+    try {
+      const res = await api.deleteAttempt(attempt.id);
+      setAnalytics(res.analytics);
+      setReports(res.reports);
+      setAttempts(res.attempts);
+      setQuestionLogs(res.questionLogs);
+      onDataChanged();
+      onToast(`已删除 ${attempt.year}年 ${attempt.scopeLabel}（第 ${attempt.round} 刷）误交记录，AI 预测已即时重算！`);
+    } catch (err) {
+      onToast(`删除失败：${err instanceof Error ? err.message : '请稍后重试'}`);
+    }
+  };
+
+  const handleDeleteReport = async (report: AIReport) => {
+    const ok = window.confirm(`确定删除这条 AI 诊断日志（${report.trigger}）吗？`);
+    if (!ok) return;
+    try {
+      const res = await api.deleteAIReport(report.id);
+      setReports(res.reports);
+      onDataChanged();
+      onToast('已删除该条 AI 诊断日志');
+    } catch {
+      onToast('删除失败，请稍后重试');
     }
   };
 
@@ -401,9 +433,20 @@ export const AILogView: React.FC<AILogViewProps> = ({
                     <span className="kaoyan-tag highfreq">{rep.levelBadge}</span>
                     <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>{rep.engine}</span>
                   </div>
-                  <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
-                    {new Date(rep.createdAt).toLocaleString('zh-CN')}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                      {new Date(rep.createdAt).toLocaleString('zh-CN')}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ padding: '3px 8px', fontSize: '11.5px', color: 'var(--seal-red)' }}
+                      onClick={() => handleDeleteReport(rep)}
+                      title="删除此条诊断日志"
+                    >
+                      <Trash2 size={12} /> 删除
+                    </button>
+                  </div>
                 </div>
 
                 <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--font-serif-cn)', fontSize: '19px', color: 'var(--navy)' }}>
@@ -566,9 +609,20 @@ export const AILogView: React.FC<AILogViewProps> = ({
                       <td><strong>{a.accuracy}%</strong></td>
                       <td><strong style={{ color: 'var(--navy)' }}>{a.scoreEarned} / {a.scorePossible}</strong></td>
                       <td>
-                        <button type="button" className="icon-btn" style={{ padding: '3px 8px', fontSize: '12px' }} onClick={() => onOpenExam(a.year)}>
-                          进入复盘
-                        </button>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button type="button" className="icon-btn" style={{ padding: '3px 8px', fontSize: '12px' }} onClick={() => onOpenExam(a.year)}>
+                            进入复盘
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ padding: '3px 8px', fontSize: '12px', color: 'var(--seal-red)', borderColor: '#e6c2be' }}
+                            onClick={() => handleDeleteAttempt(a)}
+                            title="删除误交记录并重算 AI 预测"
+                          >
+                            <Trash2 size={12} /> 删除误交
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
