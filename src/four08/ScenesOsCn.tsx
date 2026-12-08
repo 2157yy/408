@@ -581,12 +581,12 @@ export function TcpCongestionScene({ step }: { step: number }) {
       {/* Axes */}
       <line x1="42" y1="18" x2="42" y2="152" stroke="#6c7e71" strokeWidth="1.6" />
       <line x1="42" y1="152" x2="452" y2="152" stroke="#6c7e71" strokeWidth="1.6" />
-      <text x="12" y="24" fontSize="10" fill="#53685a">cwnd</text>
+      <text x="42" y="11" textAnchor="middle" fontSize="10" fontWeight="700" fill="#53685a">cwnd</text>
       <text x="415" y="169" fontSize="10" fill="#53685a">轮次 RTT</text>
 
       {/* ssthresh dashed line */}
       <line x1="42" y1={toY(ssthresh)} x2="448" y2={toY(ssthresh)} stroke="#c6723b" strokeWidth="1.4" strokeDasharray="5 4" />
-      <text x="342" y={toY(ssthresh) - 5} fontSize="10" fontWeight="700" fill="#b1541d">当前 ssthresh = {ssthresh}</text>
+      <text x="50" y={toY(ssthresh) + 12} fontSize="10" fontWeight="700" fill="#b1541d">当前 ssthresh = {ssthresh}</text>
 
       {/* Y grid labels */}
       {[8, 16, 24].map((v) => (
