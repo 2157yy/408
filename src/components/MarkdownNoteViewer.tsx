@@ -150,6 +150,13 @@ function renderInline(text: string) {
   });
 }
 
+function resolveNoteImgSrc(src: string): string {
+  if (/^https:\/\/(img-blog|i-blog)\.csdnimg\.cn\//i.test(src)) {
+    return `/api/img-proxy?url=${encodeURIComponent(src)}`;
+  }
+  return src;
+}
+
 export function MarkdownNoteViewer({
   note,
   driveUrl,
@@ -287,10 +294,11 @@ export function MarkdownNoteViewer({
               </div>
             );
           }
+          const resolvedSrc = resolveNoteImgSrc(b.src);
           return (
             <figure key={idx} className="md-figure">
-              <button type="button" className="md-img-btn" onClick={() => setZoomImg(b.src)}>
-                <img src={b.src} alt={b.alt} loading="lazy" decoding="async" />
+              <button type="button" className="md-img-btn" onClick={() => setZoomImg(resolvedSrc)}>
+                <img src={resolvedSrc} alt={b.alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
               </button>
             </figure>
           );

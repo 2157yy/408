@@ -379,6 +379,38 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const method = request.method.toUpperCase();
 
   try {
+    // 0. Public edge-cached image proxy for CSDN textbook diagrams inside 408 notes (strict host allowlist!)
+    if (route === 'img-proxy' && method === 'GET') {
+      const targetRaw = url.searchParams.get('url') || '';
+      let targetUrl: URL;
+      try {
+        targetUrl = new URL(targetRaw);
+      } catch {
+        return jsonResponse({ error: 'Invalid image URL' }, 400);
+      }
+      const allowedHosts = new Set(['img-blog.csdnimg.cn', 'i-blog.csdnimg.cn']);
+      if (targetUrl.protocol !== 'https:' || !allowedHosts.has(targetUrl.hostname)) {
+        return jsonResponse({ error: 'Host not allowed' }, 403);
+      }
+      const upstream = await fetch(targetUrl.toString(), {
+        headers: {
+          Referer: 'https://blog.csdn.net/',
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        },
+      });
+      if (!upstream.ok) {
+        return new Response('Upstream image error', { status: upstream.status });
+      }
+      const ct = upstream.headers.get('content-type') || 'image/png';
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          'Content-Type': ct,
+          'Cache-Control': 'public, max-age=2592000, immutable',
+        },
+      });
+    }
+
     if (!env.DB) {
       return jsonResponse({ error: '云端数据库尚未绑定，请先绑定 D1 数据库 DB' }, 503);
     }
