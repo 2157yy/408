@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccountModal } from './AccountModal';
 import { cloudSync, type CloudUser, type SyncStatus } from './cloudSync';
-import { ComingSoonSubject } from './ComingSoonSubject';
 import { api as englishApi } from './english/api';
 import type { EnglishSubView } from './english/EnglishStudio';
 import { inferQuestionChapter } from './four08/chapterMeta';
@@ -14,9 +13,19 @@ const EnglishStudio = lazy(() => import('./english/EnglishStudio').then((m) => (
 const TextbookKnowledgeView = lazy(() =>
   import('./four08/TextbookKnowledgeView').then((m) => ({ default: m.TextbookKnowledgeView }))
 );
+const SprintNotesView = lazy(() =>
+  import('./four08/SprintNotesView').then((m) => ({ default: m.SprintNotesView }))
+);
+const PoliticsStudio = lazy(() =>
+  import('./politics/PoliticsStudio').then((m) => ({ default: m.PoliticsStudio }))
+);
+const MathStudio = lazy(() =>
+  import('./math/MathStudio').then((m) => ({ default: m.MathStudio }))
+);
 
 type MainSubject = '408' | 'english' | 'politics' | 'math';
-type Four08View = 'study' | 'textbook' | 'lab';
+type Four08View = 'study' | 'textbook' | 'lab' | 'sprint';
+type PoliticsTab = 'xiaosi' | 'xiao8' | 'books' | 'mindmap';
 
 const asset = (file: string) => `/assets/${encodeURIComponent(file)}`;
 const CHOICES_KEY = 'kaoyan-408-choices-v1';
@@ -28,19 +37,27 @@ const SUBJECT_ORDER = [
   { key: 'cn', name: '计算机网络', short: '计网' },
 ];
 
-function parseInitialRoute(): { main: MainSubject; four08: Four08View; eng: EnglishSubView } {
+function parseInitialRoute(): { main: MainSubject; four08: Four08View; eng: EnglishSubView; pol: PoliticsTab } {
   const h = window.location.hash;
   if (h.startsWith('#/english')) {
     const rest = h.replace(/^#\/english\/?/, '');
     const eng: EnglishSubView =
-      rest === 'vocab' || rest === 'sentences' || rest === 'ai-log' || rest === 'reference' ? rest : 'home';
-    return { main: 'english', four08: 'study', eng };
+      rest === 'vocab' || rest === 'sentences' || rest === 'ai-log' || rest === 'reference' || rest === 'essays'
+        ? rest
+        : 'home';
+    return { main: 'english', four08: 'study', eng, pol: 'xiaosi' };
   }
-  if (h.startsWith('#/politics')) return { main: 'politics', four08: 'study', eng: 'home' };
-  if (h.startsWith('#/math')) return { main: 'math', four08: 'study', eng: 'home' };
-  if (h.startsWith('#/408/textbook')) return { main: '408', four08: 'textbook', eng: 'home' };
-  if (h.startsWith('#/408/lab') || h.startsWith('#animation-lab')) return { main: '408', four08: 'lab', eng: 'home' };
-  return { main: '408', four08: 'study', eng: 'home' };
+  if (h.startsWith('#/politics')) {
+    const rest = h.replace(/^#\/politics\/?/, '');
+    const pol: PoliticsTab =
+      rest === 'xiao8' || rest === 'books' || rest === 'mindmap' ? rest : 'xiaosi';
+    return { main: 'politics', four08: 'study', eng: 'home', pol };
+  }
+  if (h.startsWith('#/math')) return { main: 'math', four08: 'study', eng: 'home', pol: 'xiaosi' };
+  if (h.startsWith('#/408/textbook')) return { main: '408', four08: 'textbook', eng: 'home', pol: 'xiaosi' };
+  if (h.startsWith('#/408/sprint')) return { main: '408', four08: 'sprint', eng: 'home', pol: 'xiaosi' };
+  if (h.startsWith('#/408/lab') || h.startsWith('#animation-lab')) return { main: '408', four08: 'lab', eng: 'home', pol: 'xiaosi' };
+  return { main: '408', four08: 'study', eng: 'home', pol: 'xiaosi' };
 }
 
 function readLocal408Mastered(): Set<string> {
@@ -186,6 +203,7 @@ function App() {
   const [mainSubject, setMainSubject] = useState<MainSubject>(initRoute.main);
   const [four08View, setFour08View] = useState<Four08View>(initRoute.four08);
   const [engSubView, setEngSubView] = useState<EnglishSubView | 'exam'>(initRoute.eng);
+  const [polSubTab, setPolSubTab] = useState<PoliticsTab>(initRoute.pol);
   const [engNavNonce, setEngNavNonce] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -324,11 +342,18 @@ function App() {
         setMainSubject('english');
       } else if (h.startsWith('#/politics')) {
         setMainSubject('politics');
+        const rest = h.replace(/^#\/politics\/?/, '');
+        if (rest === 'xiaosi' || rest === 'xiao8' || rest === 'books' || rest === 'mindmap') {
+          setPolSubTab(rest);
+        }
       } else if (h.startsWith('#/math')) {
         setMainSubject('math');
       } else if (h.startsWith('#/408/textbook')) {
         setMainSubject('408');
         setFour08View('textbook');
+      } else if (h.startsWith('#/408/sprint')) {
+        setMainSubject('408');
+        setFour08View('sprint');
       } else if (h.startsWith('#/408/lab')) {
         setMainSubject('408');
         setFour08View('lab');
@@ -468,11 +493,19 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const goPlaceholder = (target: 'politics' | 'math') => {
-    setMainSubject(target);
+  const goPolitics = (sub: PoliticsTab = 'xiaosi') => {
+    setMainSubject('politics');
+    setPolSubTab(sub);
     setMobileMenuOpen(false);
-    const hash = `#/${target}`;
+    const hash = sub === 'xiaosi' ? '#/politics' : `#/politics/${sub}`;
     if (window.location.hash !== hash) window.location.hash = hash;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const goMath = () => {
+    setMainSubject('math');
+    setMobileMenuOpen(false);
+    if (window.location.hash !== '#/math') window.location.hash = '#/math';
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -578,10 +611,10 @@ function App() {
         <button type="button" className={mainSubject === 'english' ? 'active' : ''} onClick={() => goEnglish('home')}>
           英语（二）
         </button>
-        <button type="button" className={mainSubject === 'politics' ? 'active' : ''} onClick={() => goPlaceholder('politics')}>
+        <button type="button" className={mainSubject === 'politics' ? 'active' : ''} onClick={() => goPolitics(polSubTab)}>
           政治
         </button>
-        <button type="button" className={mainSubject === 'math' ? 'active' : ''} onClick={() => goPlaceholder('math')}>
+        <button type="button" className={mainSubject === 'math' ? 'active' : ''} onClick={() => goMath()}>
           数学
         </button>
       </nav>
@@ -660,6 +693,13 @@ function App() {
                 >
                   算法动画实验室 (28讲)
                 </button>
+                <button
+                  type="button"
+                  className={four08View === 'sprint' ? 'active' : ''}
+                  onClick={() => go408('sprint')}
+                >
+                  冲刺笔记与思维导图
+                </button>
               </div>
             )}
           </div>
@@ -713,6 +753,13 @@ function App() {
                 >
                   十年高频词宝典
                 </button>
+                <button
+                  type="button"
+                  className={engSubView === 'essays' ? 'active' : ''}
+                  onClick={() => goEnglish('essays')}
+                >
+                  石雷鹏作文冲刺 20 篇
+                </button>
               </div>
             )}
           </div>
@@ -722,13 +769,29 @@ function App() {
             <button
               type="button"
               className={`sidebar-subject-btn ${mainSubject === 'politics' ? 'active' : ''}`}
-              onClick={() => goPlaceholder('politics')}
-              title="考研政治（待补充）"
+              onClick={() => goPolitics('xiaosi')}
+              title="考研政治（大牙肖四 / 肖八 / 背诵手册 / 思维导图）"
             >
               <span className="subj-code pol">政治</span>
               <span className="subj-name">考研政治</span>
-              <span className="subj-meta soon">待补充</span>
+              <span className="subj-meta">肖四/八</span>
             </button>
+            {mainSubject === 'politics' && (
+              <div className="sidebar-sublist">
+                <button type="button" className={polSubTab === 'xiaosi' ? 'active' : ''} onClick={() => goPolitics('xiaosi')}>
+                  肖四 · 大牙带背
+                </button>
+                <button type="button" className={polSubTab === 'xiao8' ? 'active' : ''} onClick={() => goPolitics('xiao8')}>
+                  肖八精刷 (1–8套)
+                </button>
+                <button type="button" className={polSubTab === 'books' ? 'active' : ''} onClick={() => goPolitics('books')}>
+                  肖秀荣/徐涛背诵库
+                </button>
+                <button type="button" className={polSubTab === 'mindmap' ? 'active' : ''} onClick={() => goPolitics('mindmap')}>
+                  政治全科思维导图
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 4. 考研数学 */}
@@ -736,12 +799,12 @@ function App() {
             <button
               type="button"
               className={`sidebar-subject-btn ${mainSubject === 'math' ? 'active' : ''}`}
-              onClick={() => goPlaceholder('math')}
-              title="考研数学（待补充）"
+              onClick={() => goMath()}
+              title="考研数学（线性代数全景思维导图）"
             >
               <span className="subj-code math">数学</span>
               <span className="subj-name">考研数学</span>
-              <span className="subj-meta soon">待补充</span>
+              <span className="subj-meta">线代导图</span>
             </button>
           </div>
         </nav>
@@ -789,7 +852,10 @@ function App() {
               <button type="button" className={four08View === 'lab' ? 'selected' : ''} onClick={() => go408('lab')}>
                 <span>03</span> 动画实验室 (28讲)
               </button>
-              <span className="tabs-note">四本 2027 王道教材 · 55 张原书图解 + 28 讲动画</span>
+              <button type="button" className={four08View === 'sprint' ? 'selected' : ''} onClick={() => go408('sprint')}>
+                <span>04</span> 冲刺笔记与导图
+              </button>
+              <span className="tabs-note">2027 王道教材 + 计网背诵手册 + 13 篇精华笔记</span>
             </nav>
 
             {four08View === 'study' ? (
@@ -1206,6 +1272,10 @@ function App() {
                   onZoomFigure={(file) => setZoom(file)}
                 />
               </Suspense>
+            ) : four08View === 'sprint' ? (
+              <Suspense fallback={<div className="empty-state"><h2>正在加载 408 冲刺笔记与思维导图…</h2></div>}>
+                <SprintNotesView />
+              </Suspense>
             ) : (
               <Suspense fallback={<div className="empty-state"><h2>正在装订动画实验室…</h2></div>}>
                 <AnimationLab initialDemo={labTarget} onPracticeTopic={handlePracticeFromLab} />
@@ -1234,16 +1304,23 @@ function App() {
           </div>
         )}
 
-        {(mainSubject === 'politics' || mainSubject === 'math') && (
-          <div className="app-shell">
-            <ComingSoonSubject
-              subject={mainSubject}
-              onGoSubject={(target) => {
-                if (target === '408') go408('study');
-                else goEnglish('home');
+        {mainSubject === 'politics' && (
+          <Suspense fallback={<div className="app-shell"><div className="empty-state"><h2>正在打开考研政治冲刺工作台…</h2></div></div>}>
+            <PoliticsStudio
+              activeSubTab={polSubTab}
+              onSubTabChange={(t) => {
+                setPolSubTab(t);
+                const hash = t === 'xiaosi' ? '#/politics' : `#/politics/${t}`;
+                if (window.location.hash !== hash) window.location.hash = hash;
               }}
             />
-          </div>
+          </Suspense>
+        )}
+
+        {mainSubject === 'math' && (
+          <Suspense fallback={<div className="app-shell"><div className="empty-state"><h2>正在加载考研数学思维导图…</h2></div></div>}>
+            <MathStudio />
+          </Suspense>
         )}
       </div>
 

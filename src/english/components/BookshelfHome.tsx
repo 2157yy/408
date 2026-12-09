@@ -20,6 +20,7 @@ interface BookshelfHomeProps {
   onOpenSentences: () => void;
   onOpenAILog: () => void;
   onOpenReference: () => void;
+  onOpenEssays: () => void;
   onOpenSettings: () => void;
 }
 
@@ -45,6 +46,7 @@ export const BookshelfHome: React.FC<BookshelfHomeProps> = ({
   onOpenSentences,
   onOpenAILog,
   onOpenReference,
+  onOpenEssays,
   onOpenSettings,
 }) => {
   const tier1 = exams.filter((e) => e.year <= 2021);
@@ -302,6 +304,32 @@ export const BookshelfHome: React.FC<BookshelfHomeProps> = ({
                 <div className="tool-book-stat">
                   <span>14天循环背诵计划</span>
                   <span>查阅打卡 →</span>
+                </div>
+              </button>
+            </div>
+
+            {/* 5. 27石雷鹏作文冲刺背诵20篇 */}
+            <div className="book-slot">
+              <button
+                type="button"
+                className="book-volume tool-book"
+                style={{ background: 'linear-gradient(155deg, #2d5144 0%, #19322a 100%)' }}
+                onClick={onOpenEssays}
+              >
+                <div className="book-inner-frame" />
+                <div className="book-ribbon gold" />
+                <div>
+                  <div className="tool-book-icon">
+                    <BookOpen size={20} />
+                  </div>
+                  <div className="tool-book-title">27 石雷鹏作文冲刺 20 篇</div>
+                  <div className="tool-book-desc">
+                    10 篇小作文 + 10 篇大作文（含图表）+ 必背功能句 · 支持遮罩回译背诵与云端原书
+                  </div>
+                </div>
+                <div className="tool-book-stat">
+                  <span>新大纲含会议纪要/材料</span>
+                  <span>背诵打卡 →</span>
                 </div>
               </button>
             </div>

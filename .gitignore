@@ -20,3 +20,10 @@ cartoon/
 
 # 原始真题 PDF 与资料备份（已整理进 public/english/，本地保留）
 sources/
+
+# 本地冲刺大 PDF 原件（已提取结构化内容至 public/study-data/ 与云端备份，不直接推 Git）
+政治背诵/
+肖八/
+肖四资料/
+27石+作文冲刺背诵20篇(英二).pdf
+计算机网络冲刺背诵手册.pdf

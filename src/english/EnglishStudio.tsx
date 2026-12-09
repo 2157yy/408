@@ -7,10 +7,11 @@ import { VocabBookView } from './components/VocabBookView';
 import { SentenceBookView } from './components/SentenceBookView';
 import { AILogView } from './components/AILogView';
 import { ReferenceBookView } from './components/ReferenceBookView';
+import { EssaysView } from './components/EssaysView';
 import { SettingsModal } from './components/SettingsModal';
 import './english.css';
 
-export type EnglishSubView = 'home' | 'vocab' | 'sentences' | 'ai-log' | 'reference';
+export type EnglishSubView = 'home' | 'vocab' | 'sentences' | 'ai-log' | 'reference' | 'essays';
 
 type RouteState =
   | { view: 'home' }
@@ -18,7 +19,8 @@ type RouteState =
   | { view: 'vocab' }
   | { view: 'sentences' }
   | { view: 'ai-log' }
-  | { view: 'reference' };
+  | { view: 'reference' }
+  | { view: 'essays' };
 
 interface EnglishStudioProps {
   activeSubView?: EnglishSubView;
@@ -36,6 +38,7 @@ function parseEnglishHash(): RouteState {
   if (h === 'sentences') return { view: 'sentences' };
   if (h === 'ai-log') return { view: 'ai-log' };
   if (h === 'reference') return { view: 'reference' };
+  if (h === 'essays') return { view: 'essays' };
   return { view: 'home' };
 }
 
@@ -157,6 +160,7 @@ export const EnglishStudio = memo(function EnglishStudio({
               onOpenSentences={() => navigate({ view: 'sentences' })}
               onOpenAILog={() => navigate({ view: 'ai-log' })}
               onOpenReference={() => navigate({ view: 'reference' })}
+              onOpenEssays={() => navigate({ view: 'essays' })}
               onOpenSettings={() => setShowSettings(true)}
             />
           )}
@@ -205,6 +209,10 @@ export const EnglishStudio = memo(function EnglishStudio({
 
           {route.view === 'reference' && (
             <ReferenceBookView key={`ref-${accountEpoch}`} onBack={() => navigate({ view: 'home' })} />
+          )}
+
+          {route.view === 'essays' && (
+            <EssaysView key={`essays-${accountEpoch}`} onBack={() => navigate({ view: 'home' })} />
           )}
 
           {showSettings && (
