@@ -12,7 +12,7 @@
  *   PUT  /api/sync/408
  */
 
-import { BOOK_PACK_LENS } from './bookPackIndex';
+import { BOOK_PACK_SHARDS } from './bookPackIndex';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -423,9 +423,27 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const parts = route.split('/');
       const bookId = parts[1] || '';
       const pageNum = Number(parts[2] || '0');
-      const lens = BOOK_PACK_LENS[bookId];
-      if (!lens || !Number.isInteger(pageNum) || pageNum < 1 || pageNum > lens.length) {
+      const shards = BOOK_PACK_SHARDS[bookId];
+      if (!shards || !Number.isInteger(pageNum) || pageNum < 1) {
         return jsonResponse({ error: 'Book page not found' }, 404);
+      }
+
+      // Resolve which shard asset holds `pageNum` and the byte offset inside that shard
+      let assetName = '';
+      let offset = 0;
+      let len = 0;
+      let rem = pageNum - 1;
+      for (const [aName, lens] of shards) {
+        if (rem < lens.length) {
+          assetName = aName;
+          for (let i = 0; i < rem; i++) offset += lens[i];
+          len = lens[rem];
+          break;
+        }
+        rem -= lens.length;
+      }
+      if (!assetName || len <= 0) {
+        return jsonResponse({ error: 'Book page out of range' }, 404);
       }
 
       const cfCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
@@ -436,15 +454,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         if (hit) return hit;
       }
 
-      let offset = 0;
-      for (let i = 0; i < pageNum - 1; i++) offset += lens[i];
-      const len = lens[pageNum - 1];
       const rangeHeader = `bytes=${offset}-${offset + len - 1}`;
 
       // Resolve GitHub release redirect (cached 10 min per isolate) so Range header reaches blob CDN directly
       const nowMs = Date.now();
-      let blobUrl = redirectUrlCache.get(bookId)?.exp && redirectUrlCache.get(bookId)!.exp > nowMs
-        ? redirectUrlCache.get(bookId)!.url
+      let blobUrl = redirectUrlCache.get(assetName)?.exp && redirectUrlCache.get(assetName)!.exp > nowMs
+        ? redirectUrlCache.get(assetName)!.url
         : '';
 
       const fetchBlob = async (target: string) =>
@@ -453,14 +468,14 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         });
 
       const resolveRedirect = async () => {
-        const ghUrl = `${RELEASE_BASE}/${encodeURIComponent(bookId)}.pack`;
+        const ghUrl = `${RELEASE_BASE}/${encodeURIComponent(assetName)}`;
         const r1 = await fetch(ghUrl, {
           redirect: 'manual',
           headers: { 'User-Agent': 'Kaoyan408Reader/1.0' },
         });
         const loc = r1.headers.get('location');
         if (r1.status >= 300 && r1.status < 400 && loc) {
-          redirectUrlCache.set(bookId, { url: loc, exp: Date.now() + 10 * 60 * 1000 });
+          redirectUrlCache.set(assetName, { url: loc, exp: Date.now() + 10 * 60 * 1000 });
           return loc;
         }
         return ghUrl;
@@ -469,7 +484,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (!blobUrl) blobUrl = await resolveRedirect();
       let upstream = await fetchBlob(blobUrl);
       if (upstream.status === 403 || upstream.status === 401 || upstream.status === 404) {
-        redirectUrlCache.delete(bookId);
+        redirectUrlCache.delete(assetName);
         blobUrl = await resolveRedirect();
         upstream = await fetchBlob(blobUrl);
       }
