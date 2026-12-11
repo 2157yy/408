@@ -155,7 +155,7 @@ function distToSegment(px: number, py: number, x1: number, y1: number, x2: numbe
 }
 
 function strokeHitTest(stroke: StrokeItem, nx: number, ny: number, aspect: number): boolean {
-  const threshold = stroke.tool === 'highlighter' ? 0.028 : 0.018;
+  const threshold = stroke.tool === 'highlighter' ? 0.045 : 0.032;
   const pts = stroke.points;
   if (pts.length === 0) return false;
   if (pts.length === 1) {
@@ -430,12 +430,29 @@ export function BookReader({
     return [nx, ny];
   };
 
-  const eraseAt = (nx: number, ny: number) => {
-    const kept = currentAnn.strokes.filter((s) => !strokeHitTest(s, nx, ny, aspect));
-    if (kept.length !== currentAnn.strokes.length) {
-      commitPageAnn({ ...currentAnn, strokes: kept });
-    }
-  };
+  const eraseAt = useCallback(
+    (nx: number, ny: number) => {
+      setStore((prev) => {
+        const cur = prev.pages[pageKey];
+        if (!cur || cur.strokes.length === 0) return prev;
+        const kept = cur.strokes.filter((s) => !strokeHitTest(s, nx, ny, aspect));
+        if (kept.length === cur.strokes.length) return prev;
+        setUndoStack((u) => [...u.slice(-24), cur]);
+        setRedoStack([]);
+        const nextAnn: PageAnnotation = { ...cur, strokes: kept };
+        const nextPages = { ...prev.pages };
+        if (nextAnn.strokes.length === 0 && nextAnn.texts.length === 0 && !nextAnn.bookmark) {
+          delete nextPages[pageKey];
+        } else {
+          nextPages[pageKey] = nextAnn;
+        }
+        const nextStore: BookAnnotationsStore = { version: 1, lastPage: page, pages: nextPages };
+        scheduleCloudSave(nextStore);
+        return nextStore;
+      });
+    },
+    [pageKey, aspect, page, scheduleCloudSave]
+  );
 
   const handleOverlayPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (tool === 'hand') return;
