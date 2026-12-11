@@ -620,7 +620,7 @@ function App() {
           : '考研数学';
 
   return (
-    <div className={`workspace-frame ${mainSubject === 'home' ? 'home-route' : ''}`}>
+    <div className={`workspace-frame ${mainSubject === 'home' ? 'home-route' : ''}`} data-theme={uiTheme}>
       {/* Mobile / Tablet Slim Top Header */}
       <header className="mobile-topbar">
         <button
