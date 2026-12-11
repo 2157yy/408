@@ -210,6 +210,26 @@ function App() {
   const [polSubTab, setPolSubTab] = useState<PoliticsTab>(initRoute.pol);
   const [engNavNonce, setEngNavNonce] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showPreferences, setShowPreferences] = useState(false);
+  const [uiTheme, setUiTheme] = useState<'mist' | 'ice' | 'night'>(() => {
+    try {
+      const saved = localStorage.getItem('kaoyan-ui-theme');
+      return saved === 'ice' || saved === 'night' ? saved : 'mist';
+    } catch {
+      return 'mist';
+    }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('kaoyan-ui-theme', uiTheme); } catch { /* ignore */ }
+  }, [uiTheme]);
+  useEffect(() => {
+    if (!showPreferences) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowPreferences(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [showPreferences]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('kaoyan-sidebar-collapsed') === '1';
@@ -856,38 +876,27 @@ function App() {
         </div>
       </aside>
 
-      <details className="ui-settings">
-        <summary aria-label="打开偏好设置" title="偏好设置">
+      <div className="ui-settings">
+        <button type="button" aria-label="打开偏好设置" title="偏好设置" onClick={() => setShowPreferences(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/><path d="m19.1 13.5 1.15.9-1.5 2.6-1.4-.53a7.8 7.8 0 0 1-1.8 1.04l-.25 1.48h-3l-.25-1.48a7.8 7.8 0 0 1-1.8-1.04l-1.4.53-1.5-2.6 1.15-.9a7.2 7.2 0 0 1 0-2l-1.15-.9 1.5-2.6 1.4.53a7.8 7.8 0 0 1 1.8-1.04l.25-1.48h3l.25 1.48a7.8 7.8 0 0 1 1.8 1.04l1.4-.53 1.5 2.6-1.15.9a7.2 7.2 0 0 1 0 2Z"/></svg>
           <span>偏好设置</span>
-        </summary>
-        <div className="ui-settings-panel">
-          <h2>让学习空间更适合你</h2>
+        </button>
+      </div>
+      {showPreferences && <div className="preferences-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPreferences(false); }}>
+        <section className="ui-settings-panel" role="dialog" aria-modal="true" aria-labelledby="preferences-title">
+          <button className="preferences-close" type="button" aria-label="关闭偏好设置" onClick={() => setShowPreferences(false)}>×</button>
+          <h2 id="preferences-title">让学习空间更适合你</h2>
           <fieldset>
             <legend>外观主题</legend>
             <div className="settings-choice-row">
-              <label><input type="radio" name="ui-theme" id="ui-theme-mist" defaultChecked /><span className="theme-chip mist-chip" />雾松</label>
-              <label><input type="radio" name="ui-theme" id="ui-theme-ice" /><span className="theme-chip ice-chip" />冰川</label>
-              <label><input type="radio" name="ui-theme" id="ui-theme-night" /><span className="theme-chip night-chip" />夜幕</label>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>显示密度</legend>
-            <div className="settings-segment">
-              <label><input type="radio" name="ui-density" id="ui-density-comfortable" defaultChecked /><span>舒适</span></label>
-              <label><input type="radio" name="ui-density" id="ui-density-compact" /><span>紧凑</span></label>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>题目文字</legend>
-            <div className="settings-segment">
-              <label><input type="radio" name="ui-font" id="ui-font-standard" defaultChecked /><span>标准</span></label>
-              <label><input type="radio" name="ui-font" id="ui-font-large" /><span>大字</span></label>
+              <label><input type="radio" name="ui-theme" id="ui-theme-mist" checked={uiTheme === 'mist'} onChange={() => setUiTheme('mist')} /><span className="theme-chip mist-chip" />雾松</label>
+              <label><input type="radio" name="ui-theme" id="ui-theme-ice" checked={uiTheme === 'ice'} onChange={() => setUiTheme('ice')} /><span className="theme-chip ice-chip" />冰川</label>
+              <label><input type="radio" name="ui-theme" id="ui-theme-night" checked={uiTheme === 'night'} onChange={() => setUiTheme('night')} /><span className="theme-chip night-chip" />夜幕</label>
             </div>
           </fieldset>
           <p>外观选择即时预览，考试和复习数据不受影响。</p>
-        </div>
-      </details>
+        </section>
+      </div>}
 
       {/* ==================== MAIN CONTENT WORKSPACE ==================== */}
       <div className="workspace-main">
