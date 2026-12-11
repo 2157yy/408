@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { BookReader, openInPageReader } from '../components/BookReader';
 import { InteractiveMindMap } from '../components/InteractiveMindMap';
 import { MarkdownNoteViewer, type StudyNoteDoc } from '../components/MarkdownNoteViewer';
 import { POLITICS_MINDMAP } from '../data/mindmaps';
@@ -28,22 +29,31 @@ interface Xiao8OcrDeck {
   pages: string[];
 }
 
+interface CleanTocEntry {
+  title: string;
+  page: number;
+  level: number;
+  bookPage?: number;
+  part?: string;
+}
+
 interface PoliticsBookItem {
   id: string;
+  bookId?: string;
   title: string;
   pages: number;
   sizeMB: number;
-  driveKey: string;
   summary: string;
   tocText: string;
+  toc?: CleanTocEntry[];
 }
 
 interface Xiao8SetMeta {
   set: number;
   title: string;
   noteId: string | null;
-  singleKey: string;
-  multiKey: string | null;
+  singleBookId?: string;
+  multiBookId?: string | null;
 }
 
 interface PoliticsBooksData {
@@ -51,12 +61,7 @@ interface PoliticsBooksData {
   xiao8Sets: Xiao8SetMeta[];
 }
 
-interface DriveLinksMap {
-  rootUrl?: string;
-  files: Record<string, string>;
-}
-
-let cachePromise: Promise<[XiaosiData, StudyNoteDoc[], PoliticsBooksData, Xiao8OcrDeck[], DriveLinksMap]> | null = null;
+let cachePromise: Promise<[XiaosiData, StudyNoteDoc[], PoliticsBooksData, Xiao8OcrDeck[]]> | null = null;
 function loadPoliticsData() {
   if (!cachePromise) {
     cachePromise = Promise.all([
@@ -66,13 +71,16 @@ function loadPoliticsData() {
       fetch('/study-data/xiao8-ocr.json')
         .then((r) => (r.ok ? (r.json() as Promise<Xiao8OcrDeck[]>) : []))
         .catch(() => [] as Xiao8OcrDeck[]),
-      fetch('/study-data/drive-links.json')
-        .then((r) => (r.ok ? (r.json() as Promise<DriveLinksMap>) : { files: {} }))
-        .catch(() => ({ files: {} })),
     ]);
   }
   return cachePromise;
 }
+
+const POLITICS_BOOK_SWITCHER = [
+  { id: 'xiao-up', label: '📘 肖秀荣背诵手册 · 上册 (238页)', pages: 238 },
+  { id: 'xiao-down', label: '📕 肖秀荣背诵手册 · 下册 (168页)', pages: 168 },
+  { id: 'xutao', label: '📒 27 徐涛核心背诵笔记 (321页)', pages: 321 },
+];
 
 export interface PoliticsStudioProps {
   activeSubTab?: PolTab;
@@ -89,13 +97,14 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
   const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set());
   const [slideIdx, setSlideIdx] = useState(0);
   const [zoomSlide, setZoomSlide] = useState<string | null>(null);
+  const [activePolBookId, setActivePolBookId] = useState<string>('xiao-up');
+  const [activePolBookJump, setActivePolBookJump] = useState<{ bookId: string; page: number; nonce: number } | null>(null);
   const [expandedBookToc, setExpandedBookToc] = useState<Record<string, boolean>>({});
   const [data, setData] = useState<{
     xiaosi: XiaosiData;
     notes: StudyNoteDoc[];
     books: PoliticsBooksData;
     xiao8Ocr: Xiao8OcrDeck[];
-    drive: DriveLinksMap;
   } | null>(null);
 
   useEffect(() => {
@@ -104,8 +113,8 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
 
   useEffect(() => {
     let alive = true;
-    loadPoliticsData().then(([xiaosi, notes, books, xiao8Ocr, drive]) => {
-      if (alive) setData({ xiaosi, notes, books, xiao8Ocr, drive });
+    loadPoliticsData().then(([xiaosi, notes, books, xiao8Ocr]) => {
+      if (alive) setData({ xiaosi, notes, books, xiao8Ocr });
     });
     return () => {
       alive = false;
@@ -168,14 +177,12 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
     );
   }
 
-  const driveLink = (key?: string | null) => (key ? data.drive.files[key] : undefined);
-
-  const renderXiaosiCards = (items: XiaosiSection[], pdfKey: string, heading: string) => (
+  const renderXiaosiCards = (items: XiaosiSection[], bookId: string, heading: string) => (
     <div className="pol-cards-wrap">
       <div className="pol-subbar">
         <div>
           <h3>{heading}</h3>
-          <p>支持一键遮罩背诵自测；点击单张卡片随时翻看答题素材。</p>
+          <p>支持一键遮罩背诵自测；也可直接在网页内打开原版 PDF 划重点批注。</p>
         </div>
         <div className="pol-subbar-actions">
           <button
@@ -188,11 +195,13 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
           >
             {reciteMask ? '👁 退出背诵遮罩' : '🎯 开启背诵遮罩自测'}
           </button>
-          {driveLink(pdfKey) && (
-            <a href={driveLink(pdfKey)} target="_blank" rel="noreferrer" className="cloud-pdf-link">
-              ☁️ 打开原件 PDF ↗
-            </a>
-          )}
+          <button
+            type="button"
+            className="cloud-pdf-link"
+            onClick={() => openInPageReader(bookId, 1)}
+          >
+            📖 网页直读原版 PDF（可批注）
+          </button>
         </div>
       </div>
 
@@ -231,21 +240,23 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
     </div>
   );
 
-  const renderSlideDeck = (slides: string[], title: string, pdfKey: string) => {
+  const renderSlideDeck = (slides: string[], title: string, bookId: string) => {
     const safeIdx = Math.min(slideIdx, Math.max(0, slides.length - 1));
     return (
       <div className="pol-slides-wrap">
         <div className="pol-subbar">
           <div>
             <h3>{title}（共 {slides.length} 页）</h3>
-            <p>已高清转为手机/iPad 极速加载课件，点击图片可放大查看手写批注。</p>
+            <p>已高清转为手机/iPad 极速加载课件，点击图片可放大，也可打开网页批注阅读器划重点。</p>
           </div>
           <div className="pol-subbar-actions">
-            {driveLink(pdfKey) && (
-              <a href={driveLink(pdfKey)} target="_blank" rel="noreferrer" className="cloud-pdf-link">
-                ☁️ 打开原件 PDF ↗
-              </a>
-            )}
+            <button
+              type="button"
+              className="cloud-pdf-link"
+              onClick={() => openInPageReader(bookId, safeIdx + 1)}
+            >
+              🖍 在网页批注阅读器中打开
+            </button>
           </div>
         </div>
 
@@ -286,11 +297,11 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
     <div className="app-shell">
       <header className="masthead compact-masthead">
         <div className="hero-copy">
-          <div className="eyebrow">2027 KAOYAN POLITICS · 大牙肖四带背 · 肖八 1–8 套 · 肖秀荣/徐涛背诵库</div>
+          <div className="eyebrow">2027 KAOYAN POLITICS · 大牙肖四带背 · 肖八 1–8 套 · 网页直读背诵手册</div>
           <h1>考研政治冲刺与大牙带背工作台</h1>
           <p>
-            集中收纳肖四大牙分析题带背（按套卷 / 按板块 / 手写课件 / 新思想）、肖八 1–8 套单多选课件与个人刷题笔记、
-            肖秀荣 & 徐涛核心背诵手册原件直达，以及联网补全的政治五科全景思维导图。
+            集中收纳肖四大牙分析题带背、肖八 1–8 套单多选课件与个人刷题笔记、
+            肖秀荣上下册 & 徐涛核心背诵笔记网页直读批注，以及横向缩放政治五科全景思维导图。
           </p>
         </div>
         <div className="hero-stats">
@@ -298,9 +309,9 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
           <i>·</i>
           <span><b>8</b> 套肖八全集</span>
           <i>·</i>
-          <span><b>3</b> 本冲刺背诵手册</span>
+          <span><b>3</b> 本内嵌直读背诵手册</span>
           <i>·</i>
-          <span><b>5</b> 科全景思维导图</span>
+          <span><b>5</b> 科横向思维导图</span>
         </div>
       </header>
 
@@ -348,39 +359,34 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
           {xiaosiSub === 'mayuan-paper' &&
             renderXiaosiCards(
               data.xiaosi.mayuanByPaper,
-              '肖四资料/27肖四马原分析题大牙带背（按套卷整理版）.pdf',
+              'xs-set',
               '27 肖四马原分析题 · 大牙带背（按 1–4 套卷整理）'
             )}
           {xiaosiSub === 'mayuan-topic' &&
             renderXiaosiCards(
               data.xiaosi.mayuanByTopic,
-              '肖四资料/27肖四马原分析题大牙带背（按知识板块整理）.pdf',
+              'xs-topic',
               '27 肖四马原分析题 · 大牙带背（唯物论/辩证法/认识论/唯物史观板块）'
             )}
           {xiaosiSub === 'xinsixiang' &&
             renderXiaosiCards(
               data.xiaosi.xinsixiang,
-              '肖四资料/27肖四新思想分析题带背+（无笔记）.pdf',
+              'xs-new-plain',
               '27 肖四新思想分析题带背（关键词 + 答题素材）'
             )}
           {xiaosiSub === 'hw-slides' &&
             renderSlideDeck(
               data.xiaosi.handwrittenSlides,
               '27 考研肖四马原分析题带背 · 手写课件',
-              '肖四资料/27考研肖四马原分析题带背（手写课件）.pdf'
+              'xs-hand'
             )}
           {xiaosiSub === 'note-slides' &&
             renderSlideDeck(
               data.xiaosi.annotatedSlides,
               '27 肖四新思想分析题带背 · 有笔记版课件',
-              '肖四资料/27肖四新思想分析题带背（有笔记）.pdf'
+              'xs-new-note'
             )}
-          {xiaosiSub === 'my-daibei' && myDaibeiNote && (
-            <MarkdownNoteViewer
-              note={myDaibeiNote}
-              driveUrl={driveLink('研计划/政治/肖带背/材料题.md')}
-            />
-          )}
+          {xiaosiSub === 'my-daibei' && myDaibeiNote && <MarkdownNoteViewer note={myDaibeiNote} />}
         </main>
       )}
 
@@ -435,25 +441,30 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
                 )}
               </div>
               <div className="pol-subbar-actions">
-                {driveLink(currentSetMeta.singleKey) && (
-                  <a href={driveLink(currentSetMeta.singleKey)} target="_blank" rel="noreferrer" className="cloud-pdf-link">
-                    ☁️ {currentSetMeta.set === 8 ? '单多选原件 PDF' : '单选原件 PDF'} ↗
-                  </a>
+                {currentSetMeta.singleBookId && (
+                  <button
+                    type="button"
+                    className="cloud-pdf-link"
+                    onClick={() => openInPageReader(currentSetMeta.singleBookId!, 1)}
+                  >
+                    📖 {currentSetMeta.set === 8 ? '网页直读单多选原版课件' : '网页直读单选原版课件'}
+                  </button>
                 )}
-                {driveLink(currentSetMeta.multiKey) && (
-                  <a href={driveLink(currentSetMeta.multiKey)} target="_blank" rel="noreferrer" className="cloud-pdf-link">
-                    ☁️ 多选原件 PDF ↗
-                  </a>
+                {currentSetMeta.multiBookId && (
+                  <button
+                    type="button"
+                    className="cloud-pdf-link"
+                    onClick={() => openInPageReader(currentSetMeta.multiBookId!, 1)}
+                  >
+                    📖 网页直读多选原版课件
+                  </button>
                 )}
               </div>
             </div>
           )}
 
           {xiao8Kind === 'notes' && currentSetNote ? (
-            <MarkdownNoteViewer
-              note={currentSetNote}
-              driveUrl={driveLink(`研计划/${currentSetNote.sourceRel}`)}
-            />
+            <MarkdownNoteViewer note={currentSetNote} />
           ) : activeDeck ? (
             <div className="pol-ocr-deck">
               <div className="md-note-controls">
@@ -476,6 +487,19 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
                     <article key={p.page} className="pol-recite-card">
                       <div className="pol-recite-head">
                         <h4>第 {p.page} 页 · {activeDeck.filename.replace(/\.pdf$/i, '')}</h4>
+                        <button
+                          type="button"
+                          className="pol-reveal-btn"
+                          onClick={() => {
+                            const bid =
+                              xiao8Kind === 'multi'
+                                ? currentSetMeta?.multiBookId || currentSetMeta?.singleBookId
+                                : currentSetMeta?.singleBookId;
+                            if (bid) openInPageReader(bid, p.page);
+                          }}
+                        >
+                          查看本页原图
+                        </button>
                       </div>
                       <pre className="pol-ocr-pre">{p.txt}</pre>
                     </article>
@@ -484,57 +508,98 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
             </div>
           ) : (
             <div className="empty-state">
-              <p>该套课件文字正在整理，可直接点击上方「☁️ 原件 PDF」在 Google Drive 云端高清查阅。</p>
+              <p>点击上方「📖 网页直读原版课件」即可直接在网页中高清浏览并批注。</p>
             </div>
           )}
         </main>
       )}
 
-      {/* ==================== TAB 3: 政治背诵手册与原件库 ==================== */}
+      {/* ==================== TAB 3: 政治背诵手册（网页内嵌直读 + 批注 + 干净目录速查） ==================== */}
       {tab === 'books' && (
         <main className="pol-view">
-          <div className="pol-books-grid">
-            {data.books.books.map((bk) => {
-              const url = driveLink(bk.driveKey);
-              const tocOpen = Boolean(expandedBookToc[bk.id]);
-              return (
-                <article key={bk.id} className="pol-book-card">
-                  <div className="pol-book-top">
-                    <span className="md-cat-pill">{bk.pages} 页 · {bk.sizeMB} MB</span>
-                    {url ? (
-                      <a href={url} target="_blank" rel="noreferrer" className="cloud-pdf-link">
-                        ☁️ Google Drive 打开全书 PDF ↗
-                      </a>
-                    ) : (
-                      <span className="md-stat-pill">Google Drive 同步中…</span>
-                    )}
-                  </div>
-                  <h3>{bk.title}</h3>
-                  <p className="pol-book-desc">{bk.summary}</p>
-                  <button
-                    type="button"
-                    className="md-filter-btn"
-                    onClick={() => setExpandedBookToc((prev) => ({ ...prev, [bk.id]: !prev[bk.id] }))}
-                  >
-                    {tocOpen ? '收起全书目录 ▲' : '展开全书目录速查 ▼'}
-                  </button>
-                  {tocOpen && <pre className="pol-ocr-pre" style={{ marginTop: '12px' }}>{bk.tocText}</pre>}
-                </article>
-              );
-            })}
+          <div id="pol-inline-reader">
+            <BookReader
+              key={activePolBookJump ? `${activePolBookJump.bookId}-${activePolBookJump.nonce}` : activePolBookId}
+              bookId={activePolBookId}
+              initialPage={activePolBookJump?.bookId === activePolBookId ? activePolBookJump.page : undefined}
+              mode="inline"
+              bookSwitcher={POLITICS_BOOK_SWITCHER}
+              onBookChange={(nextId) => {
+                setActivePolBookId(nextId);
+                setActivePolBookJump(null);
+              }}
+            />
           </div>
 
-          {data.drive.rootUrl && (
-            <div className="cloud-vault-banner">
+          <section className="pol-clean-toc-section">
+            <div className="pol-subbar" style={{ marginTop: '18px' }}>
               <div>
-                <strong>☁️ Google Drive 全量原件备份库已连通</strong>
-                <p>所有大体积 PDF（肖秀荣上下册、27 徐涛核心背诵笔记、肖八 15 份课件、肖四 5 份资料）均已无损备份至你的个人 Google Drive。</p>
+                <h3>📚 三册背诵手册 · 干净目录速查（点击任意专题直接跳至对应书页）</h3>
+                <p>已彻底清除原书 CIP 版权、打印广告、QQ 群等杂信息，仅保留纯净章节结构。</p>
               </div>
-              <a href={data.drive.rootUrl} target="_blank" rel="noreferrer" className="cloud-pdf-link primary">
-                打开 Google Drive 备份根目录 ↗
-              </a>
             </div>
-          )}
+
+            <div className="pol-books-grid">
+              {data.books.books.map((bk) => {
+                const bid = bk.bookId || (bk.id === 'xutao-27' ? 'xutao' : bk.id);
+                const tocOpen = Boolean(expandedBookToc[bk.id]);
+                const entries = bk.toc || [];
+                const topicCount = entries.filter((e) => e.level > 0).length;
+                return (
+                  <article key={bk.id} className="pol-book-card">
+                    <div className="pol-book-top">
+                      <span className="md-cat-pill">{bk.pages} 页 · {topicCount} 个专题</span>
+                      <button
+                        type="button"
+                        className="cloud-pdf-link primary"
+                        onClick={() => {
+                          setActivePolBookId(bid);
+                          setActivePolBookJump({ bookId: bid, page: 1, nonce: Date.now() });
+                          document.getElementById('pol-inline-reader')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                      >
+                        📖 切到此书阅读
+                      </button>
+                    </div>
+                    <h3>{bk.title}</h3>
+                    <p className="pol-book-desc">{bk.summary}</p>
+                    <button
+                      type="button"
+                      className="md-filter-btn"
+                      onClick={() => setExpandedBookToc((prev) => ({ ...prev, [bk.id]: !prev[bk.id] }))}
+                    >
+                      {tocOpen ? '收起干净目录 ▲' : `展开干净目录 (${topicCount} 项) ▼`}
+                    </button>
+                    {tocOpen && entries.length > 0 && (
+                      <div className="pol-toc-clean-list">
+                        {entries.map((entry, idx) =>
+                          entry.level === 0 ? (
+                            <div key={idx} className="pol-toc-part-title">
+                              {entry.title}
+                            </div>
+                          ) : (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="pol-toc-jump-row"
+                              onClick={() => {
+                                setActivePolBookId(bid);
+                                setActivePolBookJump({ bookId: bid, page: entry.page, nonce: Date.now() });
+                                document.getElementById('pol-inline-reader')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }}
+                            >
+                              <span>{entry.title}</span>
+                              <em>P.{entry.bookPage ?? entry.page}</em>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
         </main>
       )}
 

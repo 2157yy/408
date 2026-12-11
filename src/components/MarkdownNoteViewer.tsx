@@ -21,8 +21,13 @@ type Block =
   | { type: 'quote'; text: string }
   | { type: 'table'; headers: string[]; rows: string[][] };
 
+// 把挤在同一行里的多张图片（`![](a)![](b)`）拆成每张图独占一行，避免被当成一整段文字
+function normalizeImages(md: string): string {
+  return md.replace(/(!\[[^\]]*\]\([^)\n]+\))\s*(?=!\[)/g, '$1\n\n').replace(/(!\[[^\]]*\]\([^)\n]+\))[ \t]+(?=\S)/g, '$1\n\n');
+}
+
 function parseMarkdownBlocks(md: string): Block[] {
-  const lines = (md || '').replace(/\r\n/g, '\n').split('\n');
+  const lines = normalizeImages((md || '').replace(/\r\n/g, '\n')).split('\n');
   const blocks: Block[] = [];
   let i = 0;
   let hIdx = 0;
@@ -159,9 +164,9 @@ function resolveNoteImgSrc(src: string): string {
 
 export function MarkdownNoteViewer({
   note,
-  driveUrl,
 }: {
   note: StudyNoteDoc;
+  /** 已废弃：不再提供网盘跳转，全部在网页内阅读 */
   driveUrl?: string;
 }) {
   const [zoomImg, setZoomImg] = useState<string | null>(null);
@@ -204,11 +209,6 @@ export function MarkdownNoteViewer({
           <h2>{note.title}</h2>
           {note.subtitle && <p className="md-note-sub">{note.subtitle}</p>}
         </div>
-        {driveUrl && (
-          <a href={driveUrl} target="_blank" rel="noreferrer" className="cloud-pdf-link">
-            ☁️ Google Drive 原件 ↗
-          </a>
-        )}
       </div>
 
       <div className="md-note-controls">
@@ -250,7 +250,10 @@ export function MarkdownNoteViewer({
       )}
 
       <div className={`md-note-body ${onlyImages ? 'gallery-mode' : ''}`}>
-        {visibleBlocks.map((b, idx) => {
+        {(() => {
+          let figNo = 0;
+          const figTotal = blocks.filter((x) => x.type === 'img').length;
+          return visibleBlocks.map((b, idx) => {
           if (b.type === 'h') {
             if (b.level === 1) return <h2 key={idx} id={b.id} className="md-h1">{b.text}</h2>;
             if (b.level === 2) return <h3 key={idx} id={b.id} className="md-h2">{b.text}</h3>;
@@ -295,14 +298,17 @@ export function MarkdownNoteViewer({
             );
           }
           const resolvedSrc = resolveNoteImgSrc(b.src);
+          figNo += 1;
           return (
             <figure key={idx} className="md-figure">
               <button type="button" className="md-img-btn" onClick={() => setZoomImg(resolvedSrc)}>
                 <img src={resolvedSrc} alt={b.alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
               </button>
+              {figTotal > 3 && <figcaption className="md-figcap">图 {figNo} / {figTotal}</figcaption>}
             </figure>
           );
-        })}
+          });
+        })()}
       </div>
 
       {zoomImg && (

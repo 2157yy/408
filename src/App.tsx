@@ -22,6 +22,9 @@ const PoliticsStudio = lazy(() =>
 const MathStudio = lazy(() =>
   import('./math/MathStudio').then((m) => ({ default: m.MathStudio }))
 );
+const GlobalBookReaderHost = lazy(() =>
+  import('./components/BookReader').then((m) => ({ default: m.GlobalBookReaderHost }))
+);
 
 type MainSubject = '408' | 'english' | 'politics' | 'math';
 type Four08View = 'study' | 'textbook' | 'lab' | 'sprint';
@@ -1370,6 +1373,11 @@ function App() {
           }}
         />
       )}
+
+      {/* Global In-Page Book Reader with Highlighter / Pen / TextBox / Eraser */}
+      <Suspense fallback={null}>
+        <GlobalBookReaderHost />
+      </Suspense>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { openInPageReader } from '../components/BookReader';
 import { InteractiveMindMap } from '../components/InteractiveMindMap';
 import { MarkdownNoteViewer, type StudyNoteDoc } from '../components/MarkdownNoteViewer';
 import { DS_MINDMAP } from '../data/mindmaps';
@@ -21,38 +22,30 @@ interface CnHandbookData {
   points: CnPoint[];
 }
 
-interface DriveLinksMap {
-  rootUrl?: string;
-  files: Record<string, string>;
-}
-
 const CN_DONE_KEY = 'kaoyan-408-cn-handbook-done-v1';
 
-let sprintCache: Promise<[CnHandbookData, StudyNoteDoc[], DriveLinksMap]> | null = null;
+let sprintCache: Promise<[CnHandbookData, StudyNoteDoc[]]> | null = null;
 function load408SprintData() {
   if (!sprintCache) {
     sprintCache = Promise.all([
       fetch('/study-data/cn-sprint-handbook.json').then((r) => r.json() as Promise<CnHandbookData>),
       fetch('/study-data/four08-notes.json').then((r) => r.json() as Promise<StudyNoteDoc[]>),
-      fetch('/study-data/drive-links.json')
-        .then((r) => (r.ok ? (r.json() as Promise<DriveLinksMap>) : { files: {} }))
-        .catch(() => ({ files: {} })),
     ]);
   }
   return sprintCache;
 }
 
-const CLOUD_BOOKS_408 = [
-  { title: '计算机网络冲刺背诵手册（全册 139 页）', key: '408冲刺/计算机网络冲刺背诵手册.pdf', tag: '计网冲刺' },
-  { title: '2027 王道《数据结构》高清带书签版（404 页）', key: '研计划/book/2027数据结构_高清带书签版.pdf', tag: '王道教材' },
-  { title: '2027 王道《计算机组成原理》高清带书签版（340 页）', key: '研计划/book/王道2027计算机组成原理_高清带书签版.pdf', tag: '王道教材' },
-  { title: '2027 王道《操作系统》高清带书签版（372 页）', key: '研计划/book/王道2027操作系统-高清带书签.pdf', tag: '王道教材' },
-  { title: '2027 王道《计算机网络》高清带书签版（316 页）', key: '研计划/book/2027计算机网络_高清带书签版.pdf', tag: '王道教材' },
+const INPAGE_BOOKS_408 = [
+  { bookId: 'cn-sprint', title: '计算机网络冲刺背诵手册（全册 139 页）', tag: '计网冲刺', pages: 139, desc: '全书 139 页高清原版网页直读，支持荧光笔、钢笔、文本框与橡皮擦批注。' },
+  { bookId: 'wd-ds', title: '2027 王道《数据结构》高清带书签版（404 页）', tag: '王道教材', pages: 404, desc: '内嵌 476 条原书目录书签，点击章节秒跳，网页直接划重点与记笔记。' },
+  { bookId: 'wd-co', title: '2027 王道《计算机组成原理》高清带书签版（340 页）', tag: '王道教材', pages: 340, desc: '内嵌 485 条原书目录书签，支持手机/iPad 极速翻页与批注云同步。' },
+  { bookId: 'wd-os', title: '2027 王道《操作系统》高清带书签版（372 页）', tag: '王道教材', pages: 372, desc: '内嵌 435 条原书目录书签，无需跳转网盘，随时网页内打开阅读。' },
+  { bookId: 'wd-cn', title: '2027 王道《计算机网络》高清带书签版（316 页）', tag: '王道教材', pages: 316, desc: '内嵌 419 条原书目录书签，配合冲刺背诵手册对照学习。' },
 ];
 
 export function SprintNotesView() {
   const [sub, setSub] = useState<SprintSub>('cn-handbook');
-  const [data, setData] = useState<{ cn: CnHandbookData; notes: StudyNoteDoc[]; drive: DriveLinksMap } | null>(null);
+  const [data, setData] = useState<{ cn: CnHandbookData; notes: StudyNoteDoc[] } | null>(null);
 
   // CN Handbook state
   const [cnCh, setCnCh] = useState<number>(0);
@@ -74,8 +67,8 @@ export function SprintNotesView() {
 
   useEffect(() => {
     let alive = true;
-    load408SprintData().then(([cn, notes, drive]) => {
-      if (alive) setData({ cn, notes, drive });
+    load408SprintData().then(([cn, notes]) => {
+      if (alive) setData({ cn, notes });
     });
     return () => {
       alive = false;
@@ -166,7 +159,7 @@ export function SprintNotesView() {
           className={`lab-filter-pill ${sub === 'cloud-vault' ? 'active' : ''}`}
           onClick={() => setSub('cloud-vault')}
         >
-          <span>☁️ 云端原件 PDF 书架</span>
+          <span>📖 网页直读教材书架</span>
           <em>5 本</em>
         </button>
       </div>
@@ -179,16 +172,13 @@ export function SprintNotesView() {
               <h3>《计算机网络冲刺背诵手册》全册考点速背</h3>
               <p>已完整提取全书 6 章 {data.cn.points.length} 个核心考点 · 已背诵打卡 {cnDone.size}/{data.cn.points.length}</p>
             </div>
-            {data.drive.files['408冲刺/计算机网络冲刺背诵手册.pdf'] && (
-              <a
-                href={data.drive.files['408冲刺/计算机网络冲刺背诵手册.pdf']}
-                target="_blank"
-                rel="noreferrer"
-                className="cloud-pdf-link"
-              >
-                ☁️ 打开原件 PDF ↗
-              </a>
-            )}
+            <button
+              type="button"
+              className="cloud-pdf-link primary"
+              onClick={() => openInPageReader('cn-sprint', 1)}
+            >
+              📖 网页直读原书（可批注）
+            </button>
           </div>
 
           <div className="md-note-controls">
@@ -249,7 +239,20 @@ export function SprintNotesView() {
                     </div>
                     <span className="cn-expand-ind">{isOpen ? '收起 ▲' : '展开背诵 ▼'}</span>
                   </div>
-                  {isOpen && <pre className="pol-ocr-pre" style={{ marginTop: '10px' }}>{pt.body}</pre>}
+                  {isOpen && (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+                        <button
+                          type="button"
+                          className="pol-reveal-btn"
+                          onClick={() => openInPageReader('cn-sprint', pt.page || 1)}
+                        >
+                          📖 在原书第 {pt.page} 页打开并批注
+                        </button>
+                      </div>
+                      <pre className="pol-ocr-pre" style={{ marginTop: '8px' }}>{pt.body}</pre>
+                    </>
+                  )}
                 </article>
               );
             })}
@@ -298,49 +301,30 @@ export function SprintNotesView() {
           </aside>
 
           <div className="notes-main-pane">
-            {currentNote && (
-              <MarkdownNoteViewer
-                note={currentNote}
-                driveUrl={currentNote.sourceRel ? data.drive.files[`研计划/${currentNote.sourceRel}`] : undefined}
-              />
-            )}
+            {currentNote && <MarkdownNoteViewer note={currentNote} />}
           </div>
         </section>
       )}
 
-      {/* 4. 云端原件 PDF 书架 */}
+      {/* 4. 网页直读原书书架 */}
       {sub === 'cloud-vault' && (
         <section className="pol-view">
           <div className="pol-books-grid">
-            {CLOUD_BOOKS_408.map((bk) => {
-              const url = data.drive.files[bk.key];
-              return (
-                <article key={bk.key} className="pol-book-card">
-                  <span className="md-cat-pill">{bk.tag}</span>
-                  <h3 style={{ marginTop: '10px' }}>{bk.title}</h3>
-                  <p className="pol-book-desc">已无损上传至你的 Google Drive，删除本地文件后可随时在电脑/手机/iPad 云端查阅。</p>
-                  {url ? (
-                    <a href={url} target="_blank" rel="noreferrer" className="cloud-pdf-link primary">
-                      ☁️ 在 Google Drive 打开原件 ↗
-                    </a>
-                  ) : (
-                    <span className="md-stat-pill">正在同步至 Google Drive…</span>
-                  )}
-                </article>
-              );
-            })}
+            {INPAGE_BOOKS_408.map((bk) => (
+              <article key={bk.bookId} className="pol-book-card">
+                <span className="md-cat-pill">{bk.tag} · {bk.pages} 页</span>
+                <h3 style={{ marginTop: '10px' }}>{bk.title}</h3>
+                <p className="pol-book-desc">{bk.desc}</p>
+                <button
+                  type="button"
+                  className="cloud-pdf-link primary"
+                  onClick={() => openInPageReader(bk.bookId, 1)}
+                >
+                  📖 直接在网页阅读与批注
+                </button>
+              </article>
+            ))}
           </div>
-          {data.drive.rootUrl && (
-            <div className="cloud-vault-banner">
-              <div>
-                <strong>☁️ 查看完整 2027 考研资料 Google Drive 根目录</strong>
-                <p>包含全部 研计划 原件、原始高清截图打包、四本王道教材 PDF 以及全科冲刺资料。</p>
-              </div>
-              <a href={data.drive.rootUrl} target="_blank" rel="noreferrer" className="cloud-pdf-link primary">
-                打开 Google Drive 根目录 ↗
-              </a>
-            </div>
-          )}
         </section>
       )}
     </main>

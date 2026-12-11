@@ -12,6 +12,8 @@
  *   PUT  /api/sync/408
  */
 
+import { BOOK_PACK_LENS } from './bookPackIndex';
+
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
@@ -30,7 +32,12 @@ interface PagesContext {
   request: Request;
   env: Env;
   params: { route?: string | string[] };
+  waitUntil?: (p: Promise<unknown>) => void;
 }
+
+const RELEASE_BASE = 'https://github.com/2157yy/408/releases/download/books-v1';
+const redirectUrlCache = new Map<string, { url: string; exp: number }>();
+const MAX_READER_NOTES_BYTES = 1_500_000;
 
 interface AuthUser {
   id: string;
@@ -411,6 +418,82 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       });
     }
 
+    // 0b. Edge-cached Range-sliced book page JPEG server (serves all 29 books directly in-page, zero Drive/OneDrive!)
+    if (route.startsWith('book-page/') && method === 'GET') {
+      const parts = route.split('/');
+      const bookId = parts[1] || '';
+      const pageNum = Number(parts[2] || '0');
+      const lens = BOOK_PACK_LENS[bookId];
+      if (!lens || !Number.isInteger(pageNum) || pageNum < 1 || pageNum > lens.length) {
+        return jsonResponse({ error: 'Book page not found' }, 404);
+      }
+
+      const cfCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
+      const edgeCache = cfCaches?.default;
+      const cacheKey = new Request(url.toString(), { method: 'GET' });
+      if (edgeCache) {
+        const hit = await edgeCache.match(cacheKey);
+        if (hit) return hit;
+      }
+
+      let offset = 0;
+      for (let i = 0; i < pageNum - 1; i++) offset += lens[i];
+      const len = lens[pageNum - 1];
+      const rangeHeader = `bytes=${offset}-${offset + len - 1}`;
+
+      // Resolve GitHub release redirect (cached 10 min per isolate) so Range header reaches blob CDN directly
+      const nowMs = Date.now();
+      let blobUrl = redirectUrlCache.get(bookId)?.exp && redirectUrlCache.get(bookId)!.exp > nowMs
+        ? redirectUrlCache.get(bookId)!.url
+        : '';
+
+      const fetchBlob = async (target: string) =>
+        fetch(target, {
+          headers: { Range: rangeHeader, 'User-Agent': 'Kaoyan408Reader/1.0' },
+        });
+
+      const resolveRedirect = async () => {
+        const ghUrl = `${RELEASE_BASE}/${encodeURIComponent(bookId)}.pack`;
+        const r1 = await fetch(ghUrl, {
+          redirect: 'manual',
+          headers: { 'User-Agent': 'Kaoyan408Reader/1.0' },
+        });
+        const loc = r1.headers.get('location');
+        if (r1.status >= 300 && r1.status < 400 && loc) {
+          redirectUrlCache.set(bookId, { url: loc, exp: Date.now() + 10 * 60 * 1000 });
+          return loc;
+        }
+        return ghUrl;
+      };
+
+      if (!blobUrl) blobUrl = await resolveRedirect();
+      let upstream = await fetchBlob(blobUrl);
+      if (upstream.status === 403 || upstream.status === 401 || upstream.status === 404) {
+        redirectUrlCache.delete(bookId);
+        blobUrl = await resolveRedirect();
+        upstream = await fetchBlob(blobUrl);
+      }
+      if (!upstream.ok && upstream.status !== 206) {
+        return new Response(`Book page upstream error (${upstream.status})`, { status: 502 });
+      }
+      const bytes = await upstream.arrayBuffer();
+      const resp = new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Content-Length': String(bytes.byteLength),
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'X-Book-Page': `${bookId}/${pageNum}`,
+        },
+      });
+      if (edgeCache) {
+        const putP = edgeCache.put(cacheKey, resp.clone());
+        if (context.waitUntil) context.waitUntil(putP);
+        else await putP;
+      }
+      return resp;
+    }
+
     if (!env.DB) {
       return jsonResponse({ error: '云端数据库尚未绑定，请先绑定 D1 数据库 DB' }, 503);
     }
@@ -643,6 +726,57 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           .bind(user.id, JSON.stringify(cleanList), now)
           .run();
         return jsonResponse({ ok: true, mastered: cleanList, updatedAt: now });
+      }
+    }
+
+    // 8. Sync in-page book reader annotations & bookmarks (per user + bookId)
+    if (route === 'sync/reader-notes') {
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) throw new HttpError(401, '请先登录账号');
+
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS user_reader_notes (
+           user_id TEXT NOT NULL,
+           book_id TEXT NOT NULL,
+           notes_json TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (user_id, book_id)
+         )`
+      ).run();
+
+      const bookId = (url.searchParams.get('bookId') || '').trim();
+      if (!bookId || bookId.length > 64 || !/^[a-z0-9_-]+$/i.test(bookId)) {
+        throw new HttpError(400, '无效的书目编号');
+      }
+
+      if (method === 'GET') {
+        const row = await env.DB.prepare(
+          'SELECT notes_json, updated_at FROM user_reader_notes WHERE user_id = ? AND book_id = ?'
+        )
+          .bind(user.id, bookId)
+          .first<{ notes_json: string; updated_at: string }>();
+        return jsonResponse({
+          notes: row ? JSON.parse(row.notes_json) : null,
+          updatedAt: row?.updated_at || null,
+        });
+      }
+
+      if (method === 'PUT') {
+        const body = await readBoundedJson<{ notes?: unknown }>(request, MAX_READER_NOTES_BYTES);
+        if (!body.notes || typeof body.notes !== 'object') {
+          throw new HttpError(400, 'notes 必须是合法对象');
+        }
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO user_reader_notes (user_id, book_id, notes_json, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id, book_id) DO UPDATE SET
+             notes_json = excluded.notes_json,
+             updated_at = excluded.updated_at`
+        )
+          .bind(user.id, bookId, JSON.stringify(body.notes), now)
+          .run();
+        return jsonResponse({ ok: true, updatedAt: now });
       }
     }
 
