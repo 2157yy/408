@@ -26,7 +26,7 @@ const GlobalBookReaderHost = lazy(() =>
   import('./components/BookReader').then((m) => ({ default: m.GlobalBookReaderHost }))
 );
 
-type MainSubject = '408' | 'english' | 'politics' | 'math';
+type MainSubject = 'home' | '408' | 'english' | 'politics' | 'math';
 type Four08View = 'study' | 'textbook' | 'lab' | 'sprint';
 type PoliticsTab = 'xiaosi' | 'xiao8' | 'books' | 'mindmap';
 
@@ -42,6 +42,7 @@ const SUBJECT_ORDER = [
 
 function parseInitialRoute(): { main: MainSubject; four08: Four08View; eng: EnglishSubView; pol: PoliticsTab } {
   const h = window.location.hash;
+  if (!h || h === '#/' || h === '#/home') return { main: 'home', four08: 'study', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/english')) {
     const rest = h.replace(/^#\/english\/?/, '');
     const eng: EnglishSubView =
@@ -341,7 +342,9 @@ function App() {
   useEffect(() => {
     const onHash = () => {
       const h = window.location.hash;
-      if (h.startsWith('#/english')) {
+      if (h === '' || h === '#/' || h === '#/home') {
+        setMainSubject('home');
+      } else if (h.startsWith('#/english')) {
         setMainSubject('english');
       } else if (h.startsWith('#/politics')) {
         setMainSubject('politics');
@@ -486,6 +489,13 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const goHome = () => {
+    setMainSubject('home');
+    setMobileMenuOpen(false);
+    if (window.location.hash !== '#/home') window.location.hash = '#/home';
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   const goEnglish = (sub: EnglishSubView = 'home') => {
     setMainSubject('english');
     setEngSubView(sub);
@@ -579,7 +589,9 @@ function App() {
   }, []);
 
   const currentSubjectLabel =
-    mainSubject === '408'
+    mainSubject === 'home'
+      ? '复习首页'
+      : mainSubject === '408'
       ? '408 专业课'
       : mainSubject === 'english'
         ? '考研英语（二）'
@@ -588,7 +600,7 @@ function App() {
           : '考研数学';
 
   return (
-    <div className="workspace-frame">
+    <div className={`workspace-frame ${mainSubject === 'home' ? 'home-route' : ''}`}>
       {/* Mobile / Tablet Slim Top Header */}
       <header className="mobile-topbar">
         <button
@@ -600,7 +612,16 @@ function App() {
           ☰
         </button>
         <div className="mobile-brand">
-          <span className="brand-mark mini">研</span>
+          <span className="brand-mark mini" aria-hidden="true">
+            <svg viewBox="0 0 48 48">
+              <path className="brand-page left" d="M7.5 16c5.9-1.6 11.4-.2 16.5 4.1v16.2c-5-3.6-10.5-4.7-16.5-3.3V16Z" />
+              <path className="brand-page right" d="M40.5 16c-5.9-1.6-11.4-.2-16.5 4.1v16.2c5-3.6 10.5-4.7 16.5-3.3V16Z" />
+              <path className="brand-page-detail" d="M12 20.2c3.8-.5 7.2.5 10.1 2.8v8.3c-3.1-2.1-6.5-2.9-10.1-2.5m24-8.6c-3.8-.5-7.2.5-10.1 2.8v8.3c3.1-2.1 6.5-2.9 10.1-2.5M24 20v16.1" />
+              <path className="brand-sprout-stem" d="M24 21c0-6.1.8-10 4.2-13.4" />
+              <path className="brand-sprout-leaf right" d="M27.9 11.1c.2-4.1 3.4-6.7 7.7-6.5.1 4.3-2.8 7-7.7 6.5Z" />
+              <path className="brand-sprout-leaf left" d="M24.2 15.3c-1.7-3.3-4.8-4.4-8.2-3.7.4 4.1 3.4 6.5 8.2 6.5" />
+            </svg>
+          </span>
           <strong>{currentSubjectLabel}</strong>
         </div>
         <CloudAccountTrigger compact onClick={() => setShowAccountModal(true)} />
@@ -633,7 +654,16 @@ function App() {
         aria-label="考研学科主导航"
       >
         <div className="sidebar-brand">
-          <span className="brand-mark" title="考研纸上复习室">研</span>
+          <span className="brand-mark" title="考研纸上复习室" aria-label="纸上复习室标识">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <path className="brand-page left" d="M7.5 16c5.9-1.6 11.4-.2 16.5 4.1v16.2c-5-3.6-10.5-4.7-16.5-3.3V16Z" />
+              <path className="brand-page right" d="M40.5 16c-5.9-1.6-11.4-.2-16.5 4.1v16.2c5-3.6 10.5-4.7 16.5-3.3V16Z" />
+              <path className="brand-page-detail" d="M12 20.2c3.8-.5 7.2.5 10.1 2.8v8.3c-3.1-2.1-6.5-2.9-10.1-2.5m24-8.6c-3.8-.5-7.2.5-10.1 2.8v8.3c3.1-2.1 6.5-2.9 10.1-2.5M24 20v16.1" />
+              <path className="brand-sprout-stem" d="M24 21c0-6.1.8-10 4.2-13.4" />
+              <path className="brand-sprout-leaf right" d="M27.9 11.1c.2-4.1 3.4-6.7 7.7-6.5.1 4.3-2.8 7-7.7 6.5Z" />
+              <path className="brand-sprout-leaf left" d="M24.2 15.3c-1.7-3.3-4.8-4.4-8.2-3.7.4 4.1 3.4 6.5 8.2 6.5" />
+            </svg>
+          </span>
           <div className="sidebar-brand-copy">
             <div className="sidebar-brand-title">考研纸上复习室</div>
             <div className="sidebar-brand-sub">2027 全科备考工作台</div>
@@ -659,6 +689,10 @@ function App() {
         </div>
 
         <nav className="sidebar-nav">
+          <button type="button" className={`sidebar-home-link ${mainSubject === 'home' ? 'active' : ''}`} onClick={goHome}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 10 8.5-7 8.5 7v9a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 19z"/><path d="M9 20.5v-7h6v7"/></svg>
+            <span>首页</span>
+          </button>
           <div className="sidebar-group-label">学科切换</div>
 
           {/* 1. 408 专业课 */}
@@ -822,8 +856,93 @@ function App() {
         </div>
       </aside>
 
+      <details className="ui-settings">
+        <summary aria-label="打开偏好设置" title="偏好设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"/><path d="m19.1 13.5 1.15.9-1.5 2.6-1.4-.53a7.8 7.8 0 0 1-1.8 1.04l-.25 1.48h-3l-.25-1.48a7.8 7.8 0 0 1-1.8-1.04l-1.4.53-1.5-2.6 1.15-.9a7.2 7.2 0 0 1 0-2l-1.15-.9 1.5-2.6 1.4.53a7.8 7.8 0 0 1 1.8-1.04l.25-1.48h3l.25 1.48a7.8 7.8 0 0 1 1.8 1.04l1.4-.53 1.5 2.6-1.15.9a7.2 7.2 0 0 1 0 2Z"/></svg>
+          <span>偏好设置</span>
+        </summary>
+        <div className="ui-settings-panel">
+          <h2>让学习空间更适合你</h2>
+          <fieldset>
+            <legend>外观主题</legend>
+            <div className="settings-choice-row">
+              <label><input type="radio" name="ui-theme" id="ui-theme-mist" defaultChecked /><span className="theme-chip mist-chip" />雾松</label>
+              <label><input type="radio" name="ui-theme" id="ui-theme-ice" /><span className="theme-chip ice-chip" />冰川</label>
+              <label><input type="radio" name="ui-theme" id="ui-theme-night" /><span className="theme-chip night-chip" />夜幕</label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>显示密度</legend>
+            <div className="settings-segment">
+              <label><input type="radio" name="ui-density" id="ui-density-comfortable" defaultChecked /><span>舒适</span></label>
+              <label><input type="radio" name="ui-density" id="ui-density-compact" /><span>紧凑</span></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>题目文字</legend>
+            <div className="settings-segment">
+              <label><input type="radio" name="ui-font" id="ui-font-standard" defaultChecked /><span>标准</span></label>
+              <label><input type="radio" name="ui-font" id="ui-font-large" /><span>大字</span></label>
+            </div>
+          </fieldset>
+          <p>外观选择即时预览，考试和复习数据不受影响。</p>
+        </div>
+      </details>
+
       {/* ==================== MAIN CONTENT WORKSPACE ==================== */}
       <div className="workspace-main">
+        {mainSubject === 'home' && (
+          <main className="home-dashboard">
+            <section className="home-hero">
+              <div className="home-copy">
+                <span className="home-overline"><i aria-hidden="true" />给每一份认真，一个清晰的方向</span>
+                <h1>把今天学懂，<br />离想去的地方更近一点。</h1>
+                <p>真题、考纲、教材图解与复习进度，放在一个安静好用的学习空间里。</p>
+                <div className="home-actions">
+                  <button type="button" className="home-primary-action" onClick={() => go408('study')}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7" /></svg>
+                    开始今天的复习
+                  </button>
+                  <button type="button" className="home-secondary-action" onClick={() => goEnglish('home')}>看看英语真题</button>
+                </div>
+              </div>
+              <blockquote className="home-quote">
+                <span aria-hidden="true">“</span>
+                <p>每一次专注，都在把梦想变成更具体的事。</p>
+                <footer>写给正在认真备考的你</footer>
+                <i aria-hidden="true" />
+              </blockquote>
+            </section>
+
+            <section className="home-value-section" aria-labelledby="home-value-title">
+              <div className="home-section-heading"><span id="home-value-title">让备考更有方向</span><i /></div>
+              <div className="home-value-list">
+                <article>
+                  <span className="home-value-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5z"/><path d="M5 4.5v17M9 6h7M9 10h7"/></svg></span>
+                  <div><h2>从真题开始</h2><p>用 408 与英语真题练习，把知识落在真实题目里。</p></div>
+                  <span className="home-value-meta">历年真题 · 逐题解析</span>
+                </article>
+                <article>
+                  <span className="home-value-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V4.8A2.8 2.8 0 0 1 6.8 2H20v17H7a3 3 0 0 0-3 3z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg></span>
+                  <div><h2>把考纲学透</h2><p>重点章节、易错提醒和教材图解彼此串联。</p></div>
+                  <span className="home-value-meta">26 个章节 · 动画演示</span>
+                </article>
+                <article>
+                  <span className="home-value-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M6 16v-5m6 5V6m6 10V8"/><path d="m4 8 5-4 4 2 6-4"/></svg></span>
+                  <div><h2>看见每一步进步</h2><p>掌握情况持续记录，知道下一步从哪里继续。</p></div>
+                  <span className="home-value-meta">四科学习进度 · 云端同步</span>
+                </article>
+              </div>
+            </section>
+
+            <section className="home-quick-start" aria-label="快速开始复习">
+              <div><span>你的复习正在发生</span><strong>从今天的一小步开始</strong></div>
+              <div className="home-subject-progress" aria-label="覆盖 408、英语、政治和数学四科">计算机 408 <i /> 英语（二） <i /> 政治 <i /> 数学</div>
+              <button type="button" onClick={() => go408('study')}>进入学习空间 <span>›</span></button>
+            </section>
+          </main>
+        )}
+
         {mainSubject === '408' && (
           <div className="app-shell">
             <header className="masthead compact-masthead">
