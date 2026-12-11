@@ -244,6 +244,19 @@ export function BookReader({
   const erasingRef = useRef<boolean>(false);
   const dragTextRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
   const syncTimerRef = useRef<number | null>(null);
+  const lastWidthRef = useRef<number>(typeof window !== 'undefined' ? window.innerWidth : 1280);
+
+  useEffect(() => {
+    const onResize = () => {
+      const w = window.innerWidth;
+      if (lastWidthRef.current >= 960 && w < 960) {
+        setSidebarOpen(false);
+      }
+      lastWidthRef.current = w;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -533,6 +546,7 @@ export function BookReader({
 
   // Dragging text boxes
   const startDragText = (e: React.PointerEvent, box: TextBoxItem) => {
+    if ((e.target as HTMLElement).closest('button, .br-tb-actions')) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragTextRef.current = { id: box.id, startX: e.clientX, startY: e.clientY, origX: box.x, origY: box.y };
@@ -897,6 +911,14 @@ export function BookReader({
       {/* Main Split Workspace */}
       <div className="br-body">
         {sidebarOpen && (
+          <button
+            type="button"
+            className="br-sidebar-backdrop"
+            aria-label="关闭目录与笔记侧栏"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+        {sidebarOpen && (
           <aside className="br-sidebar">
             <div className="br-side-tabs">
               <button
@@ -936,7 +958,7 @@ export function BookReader({
                           className={`br-toc-item level-${Math.min(item.level, 2)} ${idx === activeTocIndex ? 'active' : ''}`}
                           onClick={() => {
                             goToPage(item.page);
-                            if (window.innerWidth < 900) setSidebarOpen(false);
+                            if (window.innerWidth <= 640) setSidebarOpen(false);
                           }}
                         >
                           <span className="br-toc-title">{item.title}</span>
@@ -955,7 +977,10 @@ export function BookReader({
                             key={p}
                             type="button"
                             className={p === page ? 'active' : ''}
-                            onClick={() => goToPage(p)}
+                            onClick={() => {
+                              goToPage(p);
+                              if (window.innerWidth <= 640) setSidebarOpen(false);
+                            }}
                           >
                             {p}
                           </button>
@@ -977,7 +1002,10 @@ export function BookReader({
                       key={item.page}
                       type="button"
                       className={`br-note-jump ${item.page === page ? 'active' : ''}`}
-                      onClick={() => goToPage(item.page)}
+                      onClick={() => {
+                        goToPage(item.page);
+                        if (window.innerWidth <= 640) setSidebarOpen(false);
+                      }}
                     >
                       <div className="br-note-jump-top">
                         <strong>第 {item.page} 页</strong>
@@ -1102,7 +1130,7 @@ export function BookReader({
                       onPointerCancel={endDragText}
                     >
                       <span className="br-tb-drag">⋮⋮ 拖动</span>
-                      <div className="br-tb-actions">
+                      <div className="br-tb-actions" onPointerDown={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={(e) => {

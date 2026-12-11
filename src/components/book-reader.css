@@ -292,10 +292,15 @@
 
 /* Main Split Workspace */
 .br-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   overflow: hidden;
+}
+
+.br-sidebar-backdrop {
+  display: none;
 }
 
 .br-sidebar {
@@ -634,9 +639,16 @@
   border: none;
   background: transparent;
   color: #475569;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1;
   cursor: pointer;
-  padding: 0 3px;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.br-tb-actions button:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: #0f172a;
 }
 
 .br-textbox textarea {
@@ -692,21 +704,34 @@
     height: calc(100vh - 120px);
   }
   .br-sidebar {
-    position: absolute;
-    left: 0;
-    top: 96px;
-    bottom: 0;
-    z-index: 30;
-    width: min(82vw, 300px);
-    box-shadow: 6px 0 18px rgba(0, 0, 0, 0.14);
-  }
-  .br-body {
-    position: relative;
+    width: 220px;
   }
   .br-hide-xs {
     display: none;
   }
   .br-tool-btn span {
     display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .br-sidebar-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    background: rgba(15, 23, 42, 0.28);
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+  .br-sidebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(82vw, 300px);
+    box-shadow: 6px 0 18px rgba(0, 0, 0, 0.14);
   }
 }
