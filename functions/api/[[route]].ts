@@ -24,8 +24,17 @@ interface D1Database {
   prepare(query: string): D1PreparedStatement;
 }
 
+interface R2ObjectBody {
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+interface R2Bucket {
+  get(key: string, options?: { range?: { offset: number; length: number } }): Promise<R2ObjectBody | null>;
+}
+
 interface Env {
   DB: D1Database;
+  BOOKS_BUCKET?: R2Bucket;
 }
 
 interface PagesContext {
@@ -36,8 +45,194 @@ interface PagesContext {
 }
 
 const RELEASE_BASE = 'https://github.com/2157yy/408/releases/download/books-v1';
+const REDIRECT_TTL_MS = 4 * 60 * 1000; // GitHub Azure Blob SAS URLs expire ~5 min; refresh at 4 min to avoid 403 retries
+const MAX_MEM_CACHE_BYTES = 12 * 1024 * 1024; // 12 MB in-isolate L1 LRU cache (works even on *.pages.dev)
+const MAX_BATCH_PAGES = 10;
+const MAX_BATCH_BYTES = 1_600_000;
+
 const redirectUrlCache = new Map<string, { url: string; exp: number }>();
+const redirectInFlight = new Map<string, Promise<string>>();
+const pageInFlight = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+const pageMemCache = new Map<string, Uint8Array<ArrayBuffer>>();
+let pageMemCacheBytes = 0;
+let readerNotesTableReady = false;
+
 const MAX_READER_NOTES_BYTES = 1_500_000;
+
+function memCacheGet(key: string): Uint8Array<ArrayBuffer> | null {
+  const hit = pageMemCache.get(key);
+  if (!hit) return null;
+  pageMemCache.delete(key);
+  pageMemCache.set(key, hit);
+  return hit;
+}
+
+function memCacheSet(key: string, data: Uint8Array<ArrayBuffer>): void {
+  if (data.byteLength <= 0 || data.byteLength > 2_000_000) return;
+  const existing = pageMemCache.get(key);
+  if (existing) {
+    pageMemCacheBytes -= existing.byteLength;
+    pageMemCache.delete(key);
+  }
+  while (pageMemCacheBytes + data.byteLength > MAX_MEM_CACHE_BYTES && pageMemCache.size > 0) {
+    const oldestKey = pageMemCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestVal = pageMemCache.get(oldestKey);
+    pageMemCache.delete(oldestKey);
+    if (oldestVal) pageMemCacheBytes -= oldestVal.byteLength;
+  }
+  pageMemCache.set(key, data);
+  pageMemCacheBytes += data.byteLength;
+}
+
+function resolvePageShard(
+  bookId: string,
+  pageNum: number
+): { assetName: string; offset: number; len: number } | null {
+  const shards = BOOK_PACK_SHARDS[bookId];
+  if (!shards || !Number.isInteger(pageNum) || pageNum < 1) return null;
+  let rem = pageNum - 1;
+  for (const [assetName, lens] of shards) {
+    if (rem < lens.length) {
+      let offset = 0;
+      for (let i = 0; i < rem; i++) offset += lens[i];
+      const len = lens[rem];
+      return len > 0 ? { assetName, offset, len } : null;
+    }
+    rem -= lens.length;
+  }
+  return null;
+}
+
+function resolveBatchShard(
+  bookId: string,
+  startPage: number,
+  requestedCount: number
+): {
+  assetName: string;
+  offset: number;
+  totalLen: number;
+  pages: Array<{ p: number; l: number }>;
+} | null {
+  const shards = BOOK_PACK_SHARDS[bookId];
+  if (!shards || !Number.isInteger(startPage) || startPage < 1) return null;
+  const count = Math.max(1, Math.min(MAX_BATCH_PAGES, Math.floor(requestedCount || 6)));
+  let rem = startPage - 1;
+  for (const [assetName, lens] of shards) {
+    if (rem < lens.length) {
+      let offset = 0;
+      for (let i = 0; i < rem; i++) offset += lens[i];
+      const pages: Array<{ p: number; l: number }> = [];
+      let totalLen = 0;
+      for (let i = rem; i < lens.length && pages.length < count; i++) {
+        const l = lens[i];
+        if (l <= 0) break;
+        if (pages.length > 0 && totalLen + l > MAX_BATCH_BYTES) break;
+        pages.push({ p: startPage + (i - rem), l });
+        totalLen += l;
+      }
+      return pages.length > 0 ? { assetName, offset, totalLen, pages } : null;
+    }
+    rem -= lens.length;
+  }
+  return null;
+}
+
+async function resolveGitHubBlobUrl(assetName: string, forceRefresh = false): Promise<string> {
+  const nowMs = Date.now();
+  if (!forceRefresh) {
+    const cached = redirectUrlCache.get(assetName);
+    if (cached && cached.exp > nowMs) return cached.url;
+  } else {
+    redirectUrlCache.delete(assetName);
+  }
+
+  const inflight = redirectInFlight.get(assetName);
+  if (inflight) return inflight;
+
+  const promise = (async () => {
+    const ghUrl = `${RELEASE_BASE}/${encodeURIComponent(assetName)}`;
+    const r1 = await fetch(ghUrl, {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'Kaoyan408Reader/2.0' },
+    });
+    const loc = r1.headers.get('location');
+    void r1.body?.cancel().catch(() => {});
+    if (r1.status >= 300 && r1.status < 400 && loc) {
+      redirectUrlCache.set(assetName, { url: loc, exp: Date.now() + REDIRECT_TTL_MS });
+      return loc;
+    }
+    return ghUrl;
+  })().finally(() => {
+    redirectInFlight.delete(assetName);
+  });
+
+  redirectInFlight.set(assetName, promise);
+  return promise;
+}
+
+async function fetchShardBytes(
+  assetName: string,
+  offset: number,
+  length: number,
+  env: Env
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: 'r2' | 'gh-range' }> {
+  // Optional ultra-fast Cloudflare R2 path when BOOKS_BUCKET is bound (~15ms edge read)
+  if (env.BOOKS_BUCKET) {
+    try {
+      const obj =
+        (await env.BOOKS_BUCKET.get(`book-packs/${assetName}`, { range: { offset, length } })) ||
+        (await env.BOOKS_BUCKET.get(assetName, { range: { offset, length } }));
+      if (obj) {
+        const buf = new Uint8Array(await obj.arrayBuffer());
+        if (buf.byteLength === length) {
+          return { bytes: buf, source: 'r2' };
+        }
+      }
+    } catch {
+      // Fallback transparently to GitHub Release shard
+    }
+  }
+
+  const rangeHeader = `bytes=${offset}-${offset + length - 1}`;
+  const doRangeFetch = (target: string) =>
+    fetch(target, {
+      headers: { Range: rangeHeader, 'User-Agent': 'Kaoyan408Reader/2.0' },
+    });
+
+  let blobUrl = await resolveGitHubBlobUrl(assetName, false);
+  let upstream = await doRangeFetch(blobUrl);
+  if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
+    void upstream.body?.cancel().catch(() => {});
+    blobUrl = await resolveGitHubBlobUrl(assetName, true);
+    upstream = await doRangeFetch(blobUrl);
+  }
+  if (!upstream.ok && upstream.status !== 206) {
+    void upstream.body?.cancel().catch(() => {});
+    throw new HttpError(502, `Book page upstream error (${upstream.status})`);
+  }
+
+  const raw = new Uint8Array(await upstream.arrayBuffer());
+  // Safety guard: if an upstream proxy ignored Range and returned 200 (full shard), slice cleanly
+  if (upstream.status === 200 && raw.byteLength > length && raw.byteLength >= offset + length) {
+    return { bytes: raw.slice(offset, offset + length), source: 'gh-range' };
+  }
+  return { bytes: raw, source: 'gh-range' };
+}
+
+function packBatchEnvelope(
+  bookId: string,
+  pages: Array<{ p: number; l: number }>,
+  payload: Uint8Array
+): Uint8Array<ArrayBuffer> {
+  const headerBytes = new TextEncoder().encode(JSON.stringify({ bookId, pages }));
+  const out = new Uint8Array(new ArrayBuffer(4 + headerBytes.byteLength + payload.byteLength));
+  const view = new DataView(out.buffer);
+  view.setUint32(0, headerBytes.byteLength, false);
+  out.set(headerBytes, 4);
+  out.set(payload, 4 + headerBytes.byteLength);
+  return out;
+}
 
 interface AuthUser {
   id: string;
@@ -418,32 +613,29 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       });
     }
 
-    // 0b. Edge-cached Range-sliced book page JPEG server (serves all 29 books directly in-page, zero Drive/OneDrive!)
+    // 0b. Edge-cached Range-sliced book page JPEG server (L1 isolate LRU + L2 edge Cache API + optional R2 + singleflight GH Range)
     if (route.startsWith('book-page/') && method === 'GET') {
       const parts = route.split('/');
-      const bookId = parts[1] || '';
+      const bookId = decodeURIComponent(parts[1] || '');
       const pageNum = Number(parts[2] || '0');
-      const shards = BOOK_PACK_SHARDS[bookId];
-      if (!shards || !Number.isInteger(pageNum) || pageNum < 1) {
+      const spec = resolvePageShard(bookId, pageNum);
+      if (!spec) {
         return jsonResponse({ error: 'Book page not found' }, 404);
       }
 
-      // Resolve which shard asset holds `pageNum` and the byte offset inside that shard
-      let assetName = '';
-      let offset = 0;
-      let len = 0;
-      let rem = pageNum - 1;
-      for (const [aName, lens] of shards) {
-        if (rem < lens.length) {
-          assetName = aName;
-          for (let i = 0; i < rem; i++) offset += lens[i];
-          len = lens[rem];
-          break;
-        }
-        rem -= lens.length;
-      }
-      if (!assetName || len <= 0) {
-        return jsonResponse({ error: 'Book page out of range' }, 404);
+      const memKey = `${bookId}/${pageNum}`;
+      const memHit = memCacheGet(memKey);
+      if (memHit) {
+        return new Response(memHit, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/jpeg',
+            'Content-Length': String(memHit.byteLength),
+            'Cache-Control': 'public, max-age=31536000, immutable',
+            'X-Book-Page': memKey,
+            'Server-Timing': 'page;desc="l1-mem"',
+          },
+        });
       }
 
       const cfCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
@@ -454,51 +646,140 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         if (hit) return hit;
       }
 
-      const rangeHeader = `bytes=${offset}-${offset + len - 1}`;
-
-      // Resolve GitHub release redirect (cached 10 min per isolate) so Range header reaches blob CDN directly
-      const nowMs = Date.now();
-      let blobUrl = redirectUrlCache.get(assetName)?.exp && redirectUrlCache.get(assetName)!.exp > nowMs
-        ? redirectUrlCache.get(assetName)!.url
-        : '';
-
-      const fetchBlob = async (target: string) =>
-        fetch(target, {
-          headers: { Range: rangeHeader, 'User-Agent': 'Kaoyan408Reader/1.0' },
-        });
-
-      const resolveRedirect = async () => {
-        const ghUrl = `${RELEASE_BASE}/${encodeURIComponent(assetName)}`;
-        const r1 = await fetch(ghUrl, {
-          redirect: 'manual',
-          headers: { 'User-Agent': 'Kaoyan408Reader/1.0' },
-        });
-        const loc = r1.headers.get('location');
-        if (r1.status >= 300 && r1.status < 400 && loc) {
-          redirectUrlCache.set(assetName, { url: loc, exp: Date.now() + 10 * 60 * 1000 });
-          return loc;
+      // Optional direct R2 per-page file lookup if user uploaded study-pages/ directly
+      if (env.BOOKS_BUCKET) {
+        try {
+          const padded = String(pageNum).padStart(4, '0');
+          const direct = await env.BOOKS_BUCKET.get(`study-pages/${bookId}/p${padded}.jpg`);
+          if (direct) {
+            const bytes = new Uint8Array(await direct.arrayBuffer());
+            memCacheSet(memKey, bytes);
+            const resp = new Response(bytes, {
+              status: 200,
+              headers: {
+                'Content-Type': 'image/jpeg',
+                'Content-Length': String(bytes.byteLength),
+                'Cache-Control': 'public, max-age=31536000, immutable',
+                'X-Book-Page': memKey,
+                'Server-Timing': 'page;desc="r2-direct"',
+              },
+            });
+            if (edgeCache) {
+              const putP = edgeCache.put(cacheKey, resp.clone());
+              if (context.waitUntil) context.waitUntil(putP);
+              else await putP;
+            }
+            return resp;
+          }
+        } catch {
+          // Fall through to shard fetch
         }
-        return ghUrl;
-      };
+      }
 
-      if (!blobUrl) blobUrl = await resolveRedirect();
-      let upstream = await fetchBlob(blobUrl);
-      if (upstream.status === 403 || upstream.status === 401 || upstream.status === 404) {
-        redirectUrlCache.delete(assetName);
-        blobUrl = await resolveRedirect();
-        upstream = await fetchBlob(blobUrl);
+      let sourceLabel = 'gh-range';
+      let fetchPromise = pageInFlight.get(memKey);
+      if (!fetchPromise) {
+        fetchPromise = fetchShardBytes(spec.assetName, spec.offset, spec.len, env)
+          .then(({ bytes, source }) => {
+            sourceLabel = source;
+            memCacheSet(memKey, bytes);
+            return bytes;
+          })
+          .finally(() => {
+            pageInFlight.delete(memKey);
+          });
+        pageInFlight.set(memKey, fetchPromise);
       }
-      if (!upstream.ok && upstream.status !== 206) {
-        return new Response(`Book page upstream error (${upstream.status})`, { status: 502 });
-      }
-      const bytes = await upstream.arrayBuffer();
+
+      const bytes = await fetchPromise;
       const resp = new Response(bytes, {
         status: 200,
         headers: {
           'Content-Type': 'image/jpeg',
           'Content-Length': String(bytes.byteLength),
           'Cache-Control': 'public, max-age=31536000, immutable',
-          'X-Book-Page': `${bookId}/${pageNum}`,
+          'X-Book-Page': memKey,
+          'Server-Timing': `page;desc="${sourceLabel}"`,
+        },
+      });
+      if (edgeCache) {
+        const putP = edgeCache.put(cacheKey, resp.clone());
+        if (context.waitUntil) context.waitUntil(putP);
+        else await putP;
+      }
+      return resp;
+    }
+
+    // 0c. Multi-page contiguous Range batch endpoint (/api/book-batch/:bookId/:startPage/:count)
+    // Fetches up to 10 consecutive pages in ONE upstream Range request and packs them into a compact binary frame
+    if (route.startsWith('book-batch/') && method === 'GET') {
+      const parts = route.split('/');
+      const bookId = decodeURIComponent(parts[1] || '');
+      const startPage = Number(parts[2] || '0');
+      const reqCount = Number(parts[3] || '6');
+      const batch = resolveBatchShard(bookId, startPage, reqCount);
+      if (!batch) {
+        return jsonResponse({ error: 'Book batch not found' }, 404);
+      }
+
+      // Fast path: if every page in the batch is already in L1 isolate memory cache, pack immediately
+      const cachedSlices: Uint8Array[] = [];
+      let allInMem = true;
+      for (const item of batch.pages) {
+        const hit = memCacheGet(`${bookId}/${item.p}`);
+        if (!hit || hit.byteLength !== item.l) {
+          allInMem = false;
+          break;
+        }
+        cachedSlices.push(hit);
+      }
+      if (allInMem) {
+        const combined = new Uint8Array(batch.totalLen);
+        let pos = 0;
+        for (const s of cachedSlices) {
+          combined.set(s, pos);
+          pos += s.byteLength;
+        }
+        const framed = packBatchEnvelope(bookId, batch.pages, combined);
+        return new Response(framed, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(framed.byteLength),
+            'Cache-Control': 'public, max-age=31536000, immutable',
+            'Server-Timing': 'batch;desc="l1-mem"',
+          },
+        });
+      }
+
+      const cfCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
+      const edgeCache = cfCaches?.default;
+      const cacheKey = new Request(url.toString(), { method: 'GET' });
+      if (edgeCache) {
+        const hit = await edgeCache.match(cacheKey);
+        if (hit) return hit;
+      }
+
+      const { bytes, source } = await fetchShardBytes(batch.assetName, batch.offset, batch.totalLen, env);
+
+      // Populate L1 memory cache for every individual page inside this batch
+      let cursor = 0;
+      const validPages: Array<{ p: number; l: number }> = [];
+      for (const item of batch.pages) {
+        if (cursor + item.l > bytes.byteLength) break;
+        memCacheSet(`${bookId}/${item.p}`, bytes.slice(cursor, cursor + item.l));
+        validPages.push(item);
+        cursor += item.l;
+      }
+
+      const framed = packBatchEnvelope(bookId, validPages, bytes.subarray(0, cursor));
+      const resp = new Response(framed, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(framed.byteLength),
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Server-Timing': `batch;desc="${source}"`,
         },
       });
       if (edgeCache) {
@@ -749,15 +1030,18 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const user = await resolveSessionUser(request, env.DB);
       if (!user) throw new HttpError(401, '请先登录账号');
 
-      await env.DB.prepare(
-        `CREATE TABLE IF NOT EXISTS user_reader_notes (
-           user_id TEXT NOT NULL,
-           book_id TEXT NOT NULL,
-           notes_json TEXT NOT NULL,
-           updated_at TEXT NOT NULL,
-           PRIMARY KEY (user_id, book_id)
-         )`
-      ).run();
+      if (!readerNotesTableReady) {
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS user_reader_notes (
+             user_id TEXT NOT NULL,
+             book_id TEXT NOT NULL,
+             notes_json TEXT NOT NULL,
+             updated_at TEXT NOT NULL,
+             PRIMARY KEY (user_id, book_id)
+           )`
+        ).run();
+        readerNotesTableReady = true;
+      }
 
       const bookId = (url.searchParams.get('bookId') || '').trim();
       if (!bookId || bookId.length > 64 || !/^[a-z0-9_-]+$/i.test(bookId)) {

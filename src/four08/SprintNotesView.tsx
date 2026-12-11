@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { warmBookReader } from '../components/bookPageCache';
 import { openInPageReader } from '../components/BookReader';
 import { InteractiveMindMap } from '../components/InteractiveMindMap';
 import { MarkdownNoteViewer, type StudyNoteDoc } from '../components/MarkdownNoteViewer';
@@ -175,6 +176,8 @@ export function SprintNotesView() {
             <button
               type="button"
               className="cloud-pdf-link primary"
+              onPointerEnter={() => warmBookReader('cn-sprint', 1)}
+              onTouchStart={() => warmBookReader('cn-sprint', 1)}
               onClick={() => openInPageReader('cn-sprint', 1)}
             >
               📖 网页直读原书（可批注）
@@ -245,6 +248,8 @@ export function SprintNotesView() {
                         <button
                           type="button"
                           className="pol-reveal-btn"
+                          onPointerEnter={() => warmBookReader('cn-sprint', pt.page || 1)}
+                          onTouchStart={() => warmBookReader('cn-sprint', pt.page || 1)}
                           onClick={() => openInPageReader('cn-sprint', pt.page || 1)}
                         >
                           📖 在原书第 {pt.page} 页打开并批注
@@ -318,6 +323,9 @@ export function SprintNotesView() {
                 <button
                   type="button"
                   className="cloud-pdf-link primary"
+                  onPointerEnter={() => warmBookReader(bk.bookId, 1)}
+                  onTouchStart={() => warmBookReader(bk.bookId, 1)}
+                  onFocus={() => warmBookReader(bk.bookId, 1)}
                   onClick={() => openInPageReader(bk.bookId, 1)}
                 >
                   📖 直接在网页阅读与批注

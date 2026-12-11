@@ -17,6 +17,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { warmBookReader } from '../../components/bookPageCache';
 import './essays.css';
 
 interface EssayParagraph {
@@ -729,7 +730,13 @@ export function EssaysView({ onBack }: { onBack: () => void }) {
         </div>
 
         <div className="essays-header-actions">
-          <button type="button" className="essays-reader-btn" onClick={handleOpenReader}>
+          <button
+            type="button"
+            className="essays-reader-btn"
+            onPointerEnter={() => warmBookReader('essays20', active?.pdfPage || 1)}
+            onTouchStart={() => warmBookReader('essays20', active?.pdfPage || 1)}
+            onClick={handleOpenReader}
+          >
             <FileText size={14} /> 📖 网页阅读原书{active?.pdfPage ? ` (P.${active.pdfPage})` : ''}
           </button>
         </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { warmBookReader } from '../components/bookPageCache';
 import { BookReader, openInPageReader } from '../components/BookReader';
 import { InteractiveMindMap } from '../components/InteractiveMindMap';
 import { MarkdownNoteViewer, type StudyNoteDoc } from '../components/MarkdownNoteViewer';
@@ -198,6 +199,8 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
           <button
             type="button"
             className="cloud-pdf-link"
+            onPointerEnter={() => warmBookReader(bookId, 1)}
+            onTouchStart={() => warmBookReader(bookId, 1)}
             onClick={() => openInPageReader(bookId, 1)}
           >
             📖 网页直读原版 PDF（可批注）
@@ -253,6 +256,8 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
             <button
               type="button"
               className="cloud-pdf-link"
+              onPointerEnter={() => warmBookReader(bookId, safeIdx + 1)}
+              onTouchStart={() => warmBookReader(bookId, safeIdx + 1)}
               onClick={() => openInPageReader(bookId, safeIdx + 1)}
             >
               🖍 在网页批注阅读器中打开
@@ -445,6 +450,8 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
                   <button
                     type="button"
                     className="cloud-pdf-link"
+                    onPointerEnter={() => warmBookReader(currentSetMeta.singleBookId!, 1)}
+                    onTouchStart={() => warmBookReader(currentSetMeta.singleBookId!, 1)}
                     onClick={() => openInPageReader(currentSetMeta.singleBookId!, 1)}
                   >
                     📖 {currentSetMeta.set === 8 ? '网页直读单多选原版课件' : '网页直读单选原版课件'}
@@ -454,6 +461,8 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
                   <button
                     type="button"
                     className="cloud-pdf-link"
+                    onPointerEnter={() => warmBookReader(currentSetMeta.multiBookId!, 1)}
+                    onTouchStart={() => warmBookReader(currentSetMeta.multiBookId!, 1)}
                     onClick={() => openInPageReader(currentSetMeta.multiBookId!, 1)}
                   >
                     📖 网页直读多选原版课件

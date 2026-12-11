@@ -680,3 +680,258 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 html:has(.workspace-frame[data-theme="night"]),body:has(.workspace-frame[data-theme="night"]){background:#111927!important}.workspace-frame[data-theme="night"] .mobile-topbar button,.workspace-frame[data-theme="night"] .mobile-menu-btn{background:rgba(255,255,255,.06);border-color:rgba(216,229,255,.14);color:#d0e0ff}.workspace-frame[data-theme="night"] .sidebar-backdrop{background:rgba(3,9,18,.58)}.workspace-frame[data-theme="night"] .settings-choice-row input:focus-visible+.theme-chip{outline-color:#91b9ff}.workspace-frame[data-theme="night"] .home-value-list article:hover{background:rgba(35,55,80,.84)}
 @media(max-width:700px){.workspace-frame[data-theme="night"] .home-hero{grid-template-columns:1fr;gap:26px}.workspace-frame[data-theme="night"] .home-copy h1{font-size:clamp(36px,10vw,51px)}}
 .workspace-frame[data-theme="night"] .filter-panel .search-box{background:rgba(255,255,255,.055)!important;border-color:rgba(224,237,255,.18)!important;color:#b6c0d2}.workspace-frame[data-theme="night"] .filter-panel .search-box input{background:transparent!important;color:#eef3fc}.workspace-frame[data-theme="night"] .filter-panel button.random-button{background:rgba(255,255,255,.06)!important;border-color:rgba(224,237,255,.18)!important;color:#d0e0ff}.workspace-frame[data-theme="night"] .filter-panel button.random-button.filter-active{background:linear-gradient(145deg,#91b9ff,#6c99e4)!important;border-color:rgba(145,185,255,.6)!important;color:#101a28!important}.workspace-frame[data-theme="night"] .filter-panel select option{background:#1f2f45;color:#eef3fc}
+
+/* ==================== UNIFIED DEVICE ADAPTATION (DESKTOP / TABLET / MOBILE) ==================== */
+.workspace-frame{overflow-x:clip}
+.workspace-main{overflow-x:clip}
+.filter-panel{padding:12px}
+.pol-books-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+
+.mobile-topbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.mobile-pref-btn{width:36px;height:36px;border-radius:10px;border:1px solid #d5cfc2;background:#fffdfa;color:#355246;display:grid;place-items:center;padding:0;flex-shrink:0}
+.mobile-pref-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.workspace-frame[data-theme="night"] .mobile-pref-btn{background:rgba(255,255,255,.06);border-color:rgba(216,229,255,.16);color:#d0e0ff}
+
+/* Night theme readability fixes for Politics / Textbook / Notes cards */
+.workspace-frame[data-theme="night"] .pol-subbar,
+.workspace-frame[data-theme="night"] .pol-recite-card,
+.workspace-frame[data-theme="night"] .tb-chapter-card,
+.workspace-frame[data-theme="night"] .tb-book-card,
+.workspace-frame[data-theme="night"] .md-note-viewer,
+.workspace-frame[data-theme="night"] .tb-source-pill,
+.workspace-frame[data-theme="night"] .tb-search-box,
+.workspace-frame[data-theme="night"] .mm-search,
+.workspace-frame[data-theme="night"] .cn-ch-select{background:rgba(30,45,66,.82);border-color:rgba(216,229,255,.16);color:#eef3fc}
+.workspace-frame[data-theme="night"] .tb-book-card strong,
+.workspace-frame[data-theme="night"] .tb-chapter-title-wrap h2,
+.workspace-frame[data-theme="night"] .pol-subbar h3,
+.workspace-frame[data-theme="night"] .pol-recite-head h4,
+.workspace-frame[data-theme="night"] .pol-line-q,
+.workspace-frame[data-theme="night"] .md-note-head h2,
+.workspace-frame[data-theme="night"] .md-h1,
+.workspace-frame[data-theme="night"] .md-h2,
+.workspace-frame[data-theme="night"] .md-h3{color:#eef3fc}
+.workspace-frame[data-theme="night"] .pol-subbar p,
+.workspace-frame[data-theme="night"] .pol-line-text,
+.workspace-frame[data-theme="night"] .pol-ocr-pre,
+.workspace-frame[data-theme="night"] .pol-book-desc,
+.workspace-frame[data-theme="night"] .tb-book-meta,
+.workspace-frame[data-theme="night"] .tb-book-pages,
+.workspace-frame[data-theme="night"] .tb-hero p,
+.workspace-frame[data-theme="night"] .md-note-body,
+.workspace-frame[data-theme="night"] .md-note-sub,
+.workspace-frame[data-theme="night"] .notes-list-item strong,
+.workspace-frame[data-theme="night"] .notes-list-item small{color:#c2cfe4}
+.workspace-frame[data-theme="night"] .tb-search-box input,
+.workspace-frame[data-theme="night"] .mm-search input{color:#eef3fc}
+.workspace-frame[data-theme="night"] .lab-filter-pill,
+.workspace-frame[data-theme="night"] .md-filter-btn,
+.workspace-frame[data-theme="night"] .tb-expand-btn,
+.workspace-frame[data-theme="night"] .pol-reveal-btn{background:rgba(255,255,255,.07);border-color:rgba(216,229,255,.18);color:#d0e0ff}
+.workspace-frame[data-theme="night"] .lab-filter-pill.active,
+.workspace-frame[data-theme="night"] .md-filter-btn.active{background:#6c99e4;border-color:#91b9ff;color:#0e1826}
+.workspace-frame[data-theme="night"] .tb-section-item{background:rgba(255,255,255,.05);border-color:rgba(216,229,255,.12)}
+.workspace-frame[data-theme="night"] .tb-section-row,
+.workspace-frame[data-theme="night"] .tb-topic-list li{color:#c9d6eb}
+
+/* Tablet (iPad Portrait & Landscape <= 1024px) */
+@media(max-width:1024px){
+  .workspace-main .app-shell{padding:20px 22px 48px}
+  .english-workspace-wrap{padding:12px 14px 36px}
+  .tb-book-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Tablet Portrait & Mobile (<= 960px) */
+@media(max-width:960px){
+  /* Hide desktop floating preferences button; use topbar gear button instead */
+  .ui-settings{display:none!important}
+
+  /* Kill heavy multi-layer GPU backdrop-filter blur on scrolling cards for smooth 60fps on phones & iPads */
+  .left-sidebar,
+  .home-hero,
+  .home-quote,
+  .home-value-list article,
+  .subject-progress-strip .subj-prog-pill,
+  .filter-panel,
+  .question-paper,
+  .lab-menu,
+  .lab-card,
+  .pol-book-card,
+  .cn-point-card,
+  .notes-sidebar,
+  .essay-menu,
+  .essay-chart-box,
+  .coming-soon-card,
+  .coming-soon-module,
+  .knowledge-card,
+  .source-window,
+  .empty-state,
+  .cloud-vault-banner,
+  .top-tabs button.selected,
+  .preferences-backdrop,
+  .ui-settings-panel{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+
+  .left-sidebar{background:#eef3ee!important;padding-top:max(16px,env(safe-area-inset-top))}
+  .workspace-frame[data-theme="ice"] .left-sidebar{background:#edf4f8!important}
+  .workspace-frame[data-theme="night"] .left-sidebar{background:#182436!important}
+
+  .mobile-topbar{
+    min-height:52px;
+    height:auto;
+    padding:max(6px,env(safe-area-inset-top)) 12px 6px;
+    background:rgba(244,247,243,.96);
+    border-bottom:1px solid rgba(73,105,82,.14);
+  }
+  .workspace-frame[data-theme="ice"] .mobile-topbar{background:rgba(241,247,250,.96)}
+  .mobile-brand{min-width:0;overflow:hidden}
+  .mobile-brand strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .mobile-subject-strip{
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:6px;
+    padding:7px 10px;
+    background:rgba(235,241,236,.94);
+    border-bottom:1px solid rgba(73,105,82,.12);
+  }
+  .workspace-frame[data-theme="ice"] .mobile-subject-strip{background:rgba(233,241,246,.94)}
+  .mobile-subject-strip button{
+    min-height:36px;
+    padding:6px 4px;
+    font-size:12.5px;
+    border-radius:9px;
+    white-space:nowrap;
+  }
+
+  .workspace-main .app-shell{padding:16px 16px 40px}
+  .english-workspace-wrap{padding:10px 10px 34px}
+
+  /* Single-row horizontally scrollable module tabs (never squish or wrap weirdly) */
+  .top-tabs{
+    flex-wrap:nowrap;
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+    gap:6px;
+    padding:4px 0 8px;
+    margin-bottom:16px;
+  }
+  .top-tabs::-webkit-scrollbar{display:none}
+  .top-tabs button{
+    flex:0 0 auto;
+    white-space:nowrap;
+    padding:9px 13px;
+    font-size:12.5px;
+  }
+  .top-tabs button.selected:after{bottom:-6px}
+  .tabs-note{display:none}
+
+  /* Fix broken 3-column override between 581px and 850px on tablets */
+  .filter-panel{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:8px;
+    padding:10px;
+    border-radius:14px!important;
+  }
+  .filter-panel .search-box{grid-column:1 / -1!important}
+  .filter-panel label:nth-of-type(4),
+  .filter-panel .random-button{grid-column:auto!important;grid-row:auto!important}
+
+  .deck-toolbar .key-hint{display:none}
+  .deck-stage{padding:0 0 46px}
+  .deck-nav{left:0;right:0}
+
+  .tb-toolbar{flex-direction:column;align-items:stretch}
+  .tb-search-box{min-width:0;max-width:none;width:100%}
+  .tb-source-pill{overflow-wrap:anywhere}
+
+  .pol-subbar{padding:12px 14px;gap:10px}
+  .pol-subbar-actions{width:100%}
+  .pol-recite-head{flex-wrap:wrap}
+
+  .home-dashboard{padding:24px 18px 46px}
+  .home-hero{grid-template-columns:minmax(0,1.25fr) minmax(220px,.75fr);gap:24px;padding:26px 24px;border-radius:26px}
+  .home-quick-start{flex-wrap:wrap;gap:12px}
+  .home-subject-progress{white-space:normal;flex-wrap:wrap}
+}
+
+@media(max-width:740px){
+  .home-hero{grid-template-columns:1fr!important;min-height:auto;gap:22px}
+  .home-copy{max-width:none}
+  .home-quote{max-width:none;width:100%}
+  .home-value-list{grid-template-columns:1fr!important}
+}
+
+/* Mobile Phones (<= 640px) */
+@media(max-width:640px){
+  .workspace-main .app-shell{padding:12px 12px 34px}
+  .english-workspace-wrap{padding:6px 6px 28px}
+
+  .compact-masthead{padding-bottom:14px!important}
+  .compact-masthead .hero-copy{padding:6px 0 10px}
+  .compact-masthead .hero-copy h1{font-size:22px}
+  .compact-masthead .hero-copy p{font-size:12.5px;line-height:1.7}
+  .hero-stats{flex-wrap:wrap;gap:6px 9px;font-size:11px}
+
+  .subject-progress-strip{gap:7px;margin-bottom:10px}
+  .subj-prog-pill{padding:9px 10px;border-radius:12px!important}
+
+  .question-paper{padding:14px 13px 14px;border-radius:14px!important}
+  .question-heading{flex-direction:column;align-items:flex-start;gap:10px}
+  .master-stamp{max-width:none;padding:7px 11px;font-size:11px}
+  .paper-actions{width:100%}
+  .paper-actions button{width:100%;justify-content:center}
+  .deck-nav button{min-height:38px;padding:6px 10px}
+
+  /* Scrollable filter pill bar on phones so 6-8 pills don't consume half the screen */
+  .lab-filter-bar{
+    flex-wrap:nowrap;
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+    padding-bottom:4px;
+    margin-bottom:12px;
+  }
+  .lab-filter-bar::-webkit-scrollbar{display:none}
+  .lab-filter-pill{flex:0 0 auto;white-space:nowrap;padding:7px 12px;font-size:12px}
+
+  .md-note-controls{flex-direction:column;align-items:stretch}
+  .md-note-controls .mm-search{max-width:none!important;min-width:0;width:100%}
+  .cn-ch-select{width:100%}
+  .cn-point-card{padding:12px 12px}
+  .cn-point-head{gap:8px}
+  .cn-expand-ind{font-size:11px}
+
+  .pol-recite-card{padding:13px 13px}
+  .pol-book-card{padding:14px 14px}
+  .pol-subbar-actions button,
+  .cloud-pdf-link{max-width:100%;white-space:normal;text-align:center;justify-content:center}
+
+  .tb-book-grid{gap:8px}
+  .tb-book-card{padding:11px 11px}
+  .tb-chapter-actions{width:100%}
+  .tb-chapter-actions button{flex:1 1 auto;text-align:center}
+
+  .home-dashboard{padding:16px 12px 34px}
+  .home-hero{grid-template-columns:1fr!important;padding:22px 18px;border-radius:22px;gap:20px;min-height:auto}
+  .home-copy{max-width:none;min-width:0}
+  .home-copy h1{font-size:clamp(28px,8.5vw,38px);margin:14px 0 10px}
+  .home-actions{width:100%;gap:8px;flex-wrap:wrap}
+  .home-primary-action,.home-secondary-action{flex:1 1 140px;min-height:44px;padding:0 14px;white-space:nowrap}
+  .home-quote{max-width:none;width:100%;padding:18px 18px;border-radius:18px}
+  .home-quote p{font-size:16px}
+  .home-value-list{grid-template-columns:1fr!important}
+  .home-quick-start{padding:14px 14px;border-radius:16px}
+  .home-quick-start button{width:100%;min-height:40px}
+
+  .cloud-modal-backdrop,.preferences-backdrop,.zoom-backdrop{padding:12px}
+  .cloud-modal-card{padding:18px 16px;max-height:90dvh;overflow-y:auto}
+  .ui-settings-panel{padding:20px 18px;border-radius:20px}
+}
+
+@media(max-width:420px){
+  .mobile-subject-strip{gap:4px;padding:6px 8px}
+  .mobile-subject-strip button{font-size:12px;padding:6px 2px}
+  .filter-panel{grid-template-columns:1fr!important}
+  .tb-book-grid{grid-template-columns:1fr}
+  .subject-progress-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

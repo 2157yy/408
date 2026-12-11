@@ -21,6 +21,13 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { cloudSync } from '../cloudSync';
+import {
+  getBooksRegistrySync,
+  getCachedPageUrlSync,
+  loadBookPageUrl,
+  loadBooksRegistryCached,
+  prefetchNeighborPages,
+} from './bookPageCache';
 import './book-reader.css';
 
 export interface BookOutlineItem {
@@ -99,25 +106,12 @@ const PEN_WIDTHS = [
   { label: '粗', value: 8.5 },
 ];
 
-let booksRegistryPromise: Promise<BookRegistryItem[]> | null = null;
 export function loadBooksRegistry(): Promise<BookRegistryItem[]> {
-  if (!booksRegistryPromise) {
-    booksRegistryPromise = fetch('/study-data/books.json').then((r) => r.json() as Promise<BookRegistryItem[]>);
-  }
-  return booksRegistryPromise;
+  return loadBooksRegistryCached();
 }
 
 export function openInPageReader(bookId: string, page = 1) {
   window.dispatchEvent(new CustomEvent('open-reader', { detail: { bookId, page } }));
-}
-
-function getPageImageUrl(bookId: string, page: number): string {
-  const padded = String(page).padStart(4, '0');
-  const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
-  if (isDev) {
-    return `/study-pages/${bookId}/p${padded}.jpg`;
-  }
-  return `/api/book-page/${encodeURIComponent(bookId)}/${page}`;
 }
 
 function storageKeyFor(bookId: string): string {
@@ -212,9 +206,15 @@ export function BookReader({
   onBookChange,
   bookSwitcher,
 }: BookReaderProps) {
-  const [books, setBooks] = useState<BookRegistryItem[]>([]);
-  const [page, setPage] = useState<number>(initialPage || 1);
-  const [pageInput, setPageInput] = useState<string>(String(initialPage || 1));
+  const [books, setBooks] = useState<BookRegistryItem[]>(() => getBooksRegistrySync() || []);
+  const initialStartPage = useMemo(() => {
+    if (initialPage && initialPage >= 1) return initialPage;
+    return readLocalStore(bookId).lastPage || 1;
+  }, [bookId, initialPage]);
+
+  const [page, setPage] = useState<number>(initialStartPage);
+  const [pageInput, setPageInput] = useState<string>(String(initialStartPage));
+  const [sliderPreview, setSliderPreview] = useState<number | null>(null);
   const [zoom, setZoom] = useState<number>(1);
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
@@ -222,7 +222,16 @@ export function BookReader({
   );
   const [sidebarTab, setSidebarTab] = useState<'toc' | 'notes'>('toc');
   const [tocSearch, setTocSearch] = useState('');
-  const [imgStatus, setImgStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [resolvedImgSrc, setResolvedImgSrc] = useState<string | null>(() =>
+    getCachedPageUrlSync(bookId, initialStartPage)
+  );
+  const [imgStatus, setImgStatus] = useState<'loading' | 'ready' | 'error'>(() =>
+    getCachedPageUrlSync(bookId, initialStartPage) ? 'ready' : 'loading'
+  );
+  const [retryNonce, setRetryNonce] = useState<number>(0);
+  const [stageWidth, setStageWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.min(860, window.innerWidth) : 820
+  );
 
   // Annotation tool state
   const [tool, setTool] = useState<ToolMode>('hand');
@@ -239,12 +248,33 @@ export function BookReader({
   const [activeTextId, setActiveTextId] = useState<string | null>(null);
   const [syncBadge, setSyncBadge] = useState<string>('');
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const pageBoxRef = useRef<HTMLDivElement | null>(null);
   const drawingRef = useRef<StrokeItem | null>(null);
   const erasingRef = useRef<boolean>(false);
   const dragTextRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
   const syncTimerRef = useRef<number | null>(null);
+  const sliderTimerRef = useRef<number | null>(null);
+  const swipeRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastWidthRef = useRef<number>(typeof window !== 'undefined' ? window.innerWidth : 1280);
+
+  // Measure reading stage width so 100% zoom always fits viewport & >100% genuinely zooms with panning
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) setStageWidth(w);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
@@ -260,9 +290,11 @@ export function BookReader({
 
   useEffect(() => {
     let alive = true;
-    loadBooksRegistry().then((list) => {
-      if (alive) setBooks(list);
-    });
+    loadBooksRegistry()
+      .then((list) => {
+        if (alive) setBooks(list);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -277,10 +309,13 @@ export function BookReader({
     const startP = initialPage && initialPage >= 1 ? initialPage : local.lastPage || 1;
     setPage(startP);
     setPageInput(String(startP));
+    setSliderPreview(null);
     setUndoStack([]);
     setRedoStack([]);
     setActiveTextId(null);
-    setImgStatus('loading');
+    const syncHit = getCachedPageUrlSync(bookId, startP);
+    setResolvedImgSrc(syncHit);
+    setImgStatus(syncHit ? 'ready' : 'loading');
 
     // Fetch cloud notes if signed in
     if (cloudSync.user && cloudSync.apiAvailable) {
@@ -319,15 +354,57 @@ export function BookReader({
     }
   }, [book, page]);
 
-  // Preload neighbor pages for instant flipping
+  // Instant cache-first current page loader (NEVER waits for books.json!)
   useEffect(() => {
-    if (!book) return;
-    const neighbors = [page + 1, page - 1, page + 2].filter((p) => p >= 1 && p <= book.pages);
-    for (const p of neighbors) {
-      const im = new Image();
-      im.src = getPageImageUrl(book.id, p);
+    let alive = true;
+    const force = retryNonce > 0;
+    const syncHit = !force ? getCachedPageUrlSync(bookId, page) : null;
+    if (syncHit) {
+      setResolvedImgSrc(syncHit);
+      setImgStatus('ready');
+      return;
     }
-  }, [book, page]);
+
+    setImgStatus('loading');
+    loadBookPageUrl(bookId, page, { force, highPriority: true })
+      .then((objectUrl) => {
+        if (!alive) return;
+        setResolvedImgSrc(objectUrl);
+        setImgStatus('ready');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setImgStatus('error');
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [bookId, page, retryNonce]);
+
+  // Background batch prefetch: ONLY runs AFTER the current visible page is ready!
+  useEffect(() => {
+    if (imgStatus !== 'ready') return;
+    const timer = window.setTimeout(() => {
+      void prefetchNeighborPages(bookId, page, book?.pages);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [bookId, page, book?.pages, imgStatus]);
+
+  // Lock page scroll behind modal/fullscreen reader
+  const isOverlay = mode === 'modal' || fullscreen;
+  useEffect(() => {
+    if (!isOverlay) return;
+    document.body.classList.add('br-overlay-open');
+    return () => document.body.classList.remove('br-overlay-open');
+  }, [isOverlay]);
+
+  useEffect(() => {
+    return () => {
+      if (sliderTimerRef.current) window.clearTimeout(sliderTimerRef.current);
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
 
   const scheduleCloudSave = useCallback(
     (nextStore: BookAnnotationsStore) => {
@@ -376,11 +453,19 @@ export function BookReader({
 
   const goToPage = useCallback(
     (target: number) => {
-      if (!book) return;
-      const clamped = Math.max(1, Math.min(book.pages, Math.round(target)));
+      const maxPages = book?.pages || 9999;
+      const clamped = Math.max(1, Math.min(maxPages, Math.round(target)));
       setPage(clamped);
       setPageInput(String(clamped));
-      setImgStatus('loading');
+      setSliderPreview(null);
+      setRetryNonce(0);
+      const syncHit = getCachedPageUrlSync(bookId, clamped);
+      if (syncHit) {
+        setResolvedImgSrc(syncHit);
+        setImgStatus('ready');
+      } else {
+        setImgStatus('loading');
+      }
       setUndoStack([]);
       setRedoStack([]);
       setActiveTextId(null);
@@ -389,8 +474,12 @@ export function BookReader({
         writeLocalStore(bookId, next);
         return next;
       });
+      // Scroll stage smoothly back to top on page turn
+      if (stageRef.current) {
+        stageRef.current.scrollTop = 0;
+      }
     },
-    [book, bookId]
+    [book?.pages, bookId]
   );
 
   // Keyboard shortcuts (←/→ flip page when not typing, Esc exits fullscreen/modal)
@@ -634,7 +723,34 @@ export function BookReader({
   const hlStrokes = allStrokes.filter((s) => s.tool === 'highlighter');
   const penStrokes = allStrokes.filter((s) => s.tool === 'pen');
 
-  const isOverlay = mode === 'modal' || fullscreen;
+  // Responsive base width: fits mobile & tablet cleanly at 100%, and genuinely zooms on >100%
+  const stagePad = stageWidth <= 640 ? 14 : 28;
+  const basePageWidth = Math.max(260, Math.min(820, pageWidth, stageWidth - stagePad));
+  const framePixelWidth = Math.round(basePageWidth * zoom);
+
+  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (tool !== 'hand' || zoom > 1.02 || e.touches.length !== 1) {
+      swipeRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    swipeRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+  };
+
+  const handleStageTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeRef.current;
+    swipeRef.current = null;
+    if (!start || tool !== 'hand' || zoom > 1.02 || e.changedTouches.length !== 1) return;
+    const dt = Date.now() - start.time;
+    if (dt > 550) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+      if (dx < 0 && (!book || page < book.pages)) goToPage(page + 1);
+      else if (dx > 0 && page > 1) goToPage(page - 1);
+    }
+  };
 
   return (
     <section
@@ -958,7 +1074,7 @@ export function BookReader({
                           className={`br-toc-item level-${Math.min(item.level, 2)} ${idx === activeTocIndex ? 'active' : ''}`}
                           onClick={() => {
                             goToPage(item.page);
-                            if (window.innerWidth <= 640) setSidebarOpen(false);
+                            if (window.innerWidth <= 960) setSidebarOpen(false);
                           }}
                         >
                           <span className="br-toc-title">{item.title}</span>
@@ -979,7 +1095,7 @@ export function BookReader({
                             className={p === page ? 'active' : ''}
                             onClick={() => {
                               goToPage(p);
-                              if (window.innerWidth <= 640) setSidebarOpen(false);
+                              if (window.innerWidth <= 960) setSidebarOpen(false);
                             }}
                           >
                             {p}
@@ -1004,7 +1120,7 @@ export function BookReader({
                       className={`br-note-jump ${item.page === page ? 'active' : ''}`}
                       onClick={() => {
                         goToPage(item.page);
-                        if (window.innerWidth <= 640) setSidebarOpen(false);
+                        if (window.innerWidth <= 960) setSidebarOpen(false);
                       }}
                     >
                       <div className="br-note-jump-top">
@@ -1026,7 +1142,12 @@ export function BookReader({
         )}
 
         {/* Page Stage */}
-        <div className="br-stage">
+        <div
+          ref={stageRef}
+          className="br-stage"
+          onTouchStart={handleStageTouchStart}
+          onTouchEnd={handleStageTouchEnd}
+        >
           {tool !== 'hand' && (
             <div className="br-mode-hint">
               {tool === 'highlighter' && '🖍 荧光笔模式：在页面上拖动划重点（不遮盖黑字）'}
@@ -1038,7 +1159,7 @@ export function BookReader({
 
           <div
             className="br-page-frame"
-            style={{ width: `${Math.round(Math.min(820, pageWidth) * zoom)}px` }}
+            style={{ width: `${framePixelWidth}px` }}
           >
             <div
               ref={pageBoxRef}
@@ -1049,12 +1170,13 @@ export function BookReader({
               onPointerUp={finishDrawing}
               onPointerCancel={finishDrawing}
             >
-              {book && (
+              {resolvedImgSrc && (
                 <img
-                  key={`${book.id}-${page}`}
-                  src={getPageImageUrl(book.id, page)}
-                  alt={`${book.title} 第 ${page} 页`}
+                  key={`${bookId}-${page}-${retryNonce}`}
+                  src={resolvedImgSrc}
+                  alt={`${book?.title || bookId} 第 ${page} 页`}
                   className={`br-page-img ${imgStatus === 'ready' ? 'loaded' : ''}`}
+                  decoding="async"
                   draggable={false}
                   onLoad={() => setImgStatus('ready')}
                   onError={() => setImgStatus('error')}
@@ -1062,12 +1184,21 @@ export function BookReader({
               )}
 
               {imgStatus === 'loading' && (
-                <div className="br-page-skeleton">正在加载第 {page} 页高清书页…</div>
+                <div className="br-page-skeleton">
+                  <span className="br-spinner" aria-hidden="true" />
+                  <span>正在加载第 {page} 页…</span>
+                </div>
               )}
               {imgStatus === 'error' && (
                 <div className="br-page-skeleton error">
-                  第 {page} 页加载失败，请检查网络后
-                  <button type="button" onClick={() => setImgStatus('loading')}>
+                  <span>第 {page} 页加载失败，请检查网络</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImgStatus('loading');
+                      setRetryNonce((n) => n + 1);
+                    }}
+                  >
                     重试
                   </button>
                 </div>
@@ -1174,14 +1305,38 @@ export function BookReader({
               <button type="button" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
                 ← 上一页
               </button>
-              <input
-                type="range"
-                min={1}
-                max={book.pages}
-                value={page}
-                onChange={(e) => goToPage(Number(e.target.value))}
-                aria-label="进度拖动翻页"
-              />
+              <div className="br-slider-wrap">
+                {sliderPreview !== null && (
+                  <span className="br-slider-badge">P.{sliderPreview}</span>
+                )}
+                <input
+                  type="range"
+                  min={1}
+                  max={book.pages}
+                  value={sliderPreview ?? page}
+                  onChange={(e) => {
+                    const nextVal = Number(e.target.value);
+                    setSliderPreview(nextVal);
+                    if (sliderTimerRef.current) window.clearTimeout(sliderTimerRef.current);
+                    sliderTimerRef.current = window.setTimeout(() => {
+                      goToPage(nextVal);
+                    }, 180);
+                  }}
+                  onPointerUp={() => {
+                    if (sliderPreview !== null) {
+                      if (sliderTimerRef.current) window.clearTimeout(sliderTimerRef.current);
+                      goToPage(sliderPreview);
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (sliderPreview !== null) {
+                      if (sliderTimerRef.current) window.clearTimeout(sliderTimerRef.current);
+                      goToPage(sliderPreview);
+                    }
+                  }}
+                  aria-label="进度拖动翻页"
+                />
+              </div>
               <button type="button" disabled={page >= book.pages} onClick={() => goToPage(page + 1)}>
                 下一页 →
               </button>

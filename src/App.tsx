@@ -644,16 +644,33 @@ function App() {
           </span>
           <strong>{currentSubjectLabel}</strong>
         </div>
-        <CloudAccountTrigger compact onClick={() => setShowAccountModal(true)} />
+        <div className="mobile-topbar-actions">
+          <button
+            type="button"
+            className="mobile-pref-btn"
+            onClick={() => setShowPreferences(true)}
+            aria-label="打开偏好设置"
+            title="外观与偏好设置"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z" />
+              <path d="m19.1 13.5 1.15.9-1.5 2.6-1.4-.53a7.8 7.8 0 0 1-1.8 1.04l-.25 1.48h-3l-.25-1.48a7.8 7.8 0 0 1-1.8-1.04l-1.4.53-1.5-2.6 1.15-.9a7.2 7.2 0 0 1 0-2l-1.15-.9 1.5-2.6 1.4.53a7.8 7.8 0 0 1 1.8-1.04l.25-1.48h3l.25 1.48a7.8 7.8 0 0 1 1.8 1.04l1.4-.53 1.5 2.6-1.15.9a7.2 7.2 0 0 1 0 2Z" />
+            </svg>
+          </button>
+          <CloudAccountTrigger compact onClick={() => setShowAccountModal(true)} />
+        </div>
       </header>
 
-      {/* Mobile One-Tap Subject Bar */}
+      {/* Mobile / Tablet One-Tap Subject Bar */}
       <nav className="mobile-subject-strip" aria-label="快捷切换学科">
+        <button type="button" className={mainSubject === 'home' ? 'active' : ''} onClick={() => goHome()}>
+          首页
+        </button>
         <button type="button" className={mainSubject === '408' ? 'active' : ''} onClick={() => go408(four08View)}>
           408
         </button>
         <button type="button" className={mainSubject === 'english' ? 'active' : ''} onClick={() => goEnglish('home')}>
-          英语（二）
+          英二
         </button>
         <button type="button" className={mainSubject === 'politics' ? 'active' : ''} onClick={() => goPolitics(polSubTab)}>
           政治
