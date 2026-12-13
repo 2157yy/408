@@ -1003,7 +1003,7 @@ function App() {
               <button type="button" className={four08View === 'sprint' ? 'selected' : ''} onClick={() => go408('sprint')}>
                 <span>04</span> 冲刺笔记与导图
               </button>
-              <span className="tabs-note">2027 王道教材 + 计网背诵手册 + 13 篇精华笔记</span>
+              <span className="tabs-note">2027 王道教材 + 算法题讲义 + 计网背诵手册 + 13 篇精华笔记</span>
             </nav>
 
             {four08View === 'study' ? (

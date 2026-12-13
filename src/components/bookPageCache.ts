@@ -7,7 +7,7 @@
 
 const CACHE_STORAGE_NAME = 'kaoyan-book-pages-v1';
 const MAX_CACHE_STORAGE_ENTRIES = 180;
-const REGISTRY_STORAGE_KEY = 'kaoyan-books-registry-v1';
+const REGISTRY_STORAGE_KEY = 'kaoyan-books-registry-v2';
 
 const isDevEnv = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
 
@@ -326,7 +326,7 @@ export function getBooksRegistrySync(): CachedBookRegistryItem[] | null {
 
 export function loadBooksRegistryCached(): Promise<CachedBookRegistryItem[]> {
   if (!booksRegistryPromise) {
-    booksRegistryPromise = fetch('/study-data/books.json', { cache: 'default' })
+    booksRegistryPromise = fetch('/study-data/books.json', { cache: 'no-cache' })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<CachedBookRegistryItem[]>;

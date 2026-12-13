@@ -27,6 +27,7 @@ sources/
 肖四资料/
 27石+作文冲刺背诵20篇(英二).pdf
 计算机网络冲刺背诵手册.pdf
+算法题讲义（新版，P1-P4直播）.pdf
 
-# 本地渲染的 29 本书页图（已打包上传至 GitHub Release books-v1 并由 /api/book-page 边缘缓存提供）
+# 本地渲染的书页图（已打包上传至 GitHub Release books-v1 并由 /api/book-page 边缘缓存提供）
 public/study-pages/

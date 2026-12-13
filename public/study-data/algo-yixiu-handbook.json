@@ -1,0 +1,763 @@
+{
+  "bookId": "algo-yixiu",
+  "title": "408 算法题讲义（新版，P1–P4 直播 · 一休老师）",
+  "pages": 266,
+  "chapters": {
+    "1": "第 1 章 · 课程介绍与审题策略",
+    "2": "第 2 章 · 顺序表（暴力→优化全套模板）",
+    "3": "第 3 章 · 链表（基本操作与指针技巧）",
+    "4": "第 4 章 · 树（递归遍历框架与 BST）",
+    "5": "第 5 章 · 图（存储结构与经典算法）",
+    "6": "第 6 章 · 补充知识、复杂度与复习导图"
+  },
+  "items": [
+    {
+      "id": "c1-intro",
+      "chapter": 1,
+      "kind": "method",
+      "highFreq": true,
+      "title": "1.1–1.2 408 算法大题定位与复习路线",
+      "page": 1,
+      "summary": "第 41 题 13–15 分，推荐 20 分钟完成；目标是在最短时间内拿最多分（时间就是分数）。含零基础/有基础分流学习路线与带 * 跳过标记说明。"
+    },
+    {
+      "id": "c1-read",
+      "chapter": 1,
+      "kind": "method",
+      "highFreq": true,
+      "title": "1.3 审题三步法：题型区分、复杂度要求与隐藏条件",
+      "page": 2,
+      "summary": "区分「有复杂度要求（顺序表/链表→暴力转优化）」与「无复杂度要求（树/图→做对即满分）」，重点挖掘括号内条件与数值范围等隐含信息。"
+    },
+    {
+      "id": "c1-faq",
+      "chapter": 1,
+      "kind": "method",
+      "highFreq": false,
+      "title": "1.4 考场常见问题答疑（语言/STL/扣分细则）",
+      "page": 5,
+      "summary": "集中解答 C/C++ 函数写法、辅助数组/库函数可用性、暴力解得分档位等高频备考疑问。"
+    },
+    {
+      "id": "c2-flow",
+      "chapter": 2,
+      "kind": "method",
+      "highFreq": true,
+      "title": "2.1–2.3 顺序表思考流程：暴力解法（枚举/快排）→ 判断能否优化",
+      "page": 6,
+      "summary": "从 2011 真题引入：先用枚举法或快速排序拿到保底分，再通过「是否存在未使用条件」「是否做了重复工作」判断是否能优化。"
+    },
+    {
+      "id": "c2-bsearch",
+      "chapter": 2,
+      "kind": "method",
+      "highFreq": true,
+      "title": "2.4.1 折半查找两大模板（等值判断 & 区间收敛）",
+      "page": 13,
+      "summary": "有序顺序表核心提速工具（O(log n)）：区分「等值判断（while l<=r）」与「区间收敛求边界/最值」两套标准代码模板。"
+    },
+    {
+      "id": "c2-hash",
+      "chapter": 2,
+      "kind": "method",
+      "highFreq": true,
+      "title": "2.4.2 散列表 / 计数数组（数据范围有限必杀技）",
+      "page": 17,
+      "summary": "当题目出现 0 ≤ A[i] < n、|A[i]| ≤ n 等有限值域条件时，直接用定长数组作哈希表，以 O(n) 空间换 O(n) 时间。"
+    },
+    {
+      "id": "c2-prefix",
+      "chapter": 2,
+      "kind": "method",
+      "highFreq": true,
+      "title": "2.4.3 预处理技巧（前缀和 & 前后缀区间最值）",
+      "page": 19,
+      "summary": "消除重复计算：前缀和快速求区间和，前后缀最值数组在 O(n) 内解决区间最大/最小差值与乘积问题（对应 2025 真题）。"
+    },
+    {
+      "id": "c2-twoptr",
+      "chapter": 2,
+      "kind": "method",
+      "highFreq": true,
+      "title": "2.4.4 多指针法（多有序表 / 单有序表 / 单无序表划分）",
+      "page": 23,
+      "summary": "90% 用于有序顺序表：归并双指针、对撞双指针、同向滑动指针，以及无序表 partition 划分指针。"
+    },
+    {
+      "id": "ex-2-1",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 2-1：有序数组查找元素 x（基础折半）",
+      "page": 30,
+      "answerPage": 54,
+      "summary": "升序数组 A 查值为 x 的下标，O(log n) 等值折半查找练手。"
+    },
+    {
+      "id": "ex-2-2",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 2-2：合并两个升序数组 A 和 B",
+      "page": 31,
+      "answerPage": 55,
+      "summary": "经典双指针归并，时间复杂度 O(n+m)。"
+    },
+    {
+      "id": "ex-2-3",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 2-3：找出非负数组中唯一重复的数（|A[i]| < n）",
+      "page": 32,
+      "answerPage": 56,
+      "summary": "值域受限，计数/哈希数组 O(n) 一次扫描定位唯一重复数。"
+    },
+    {
+      "id": "ex-2-4",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-4：无序整数数组求中位数（|A[i]| ≤ n）",
+      "page": 33,
+      "answerPage": 58,
+      "summary": "利用 |A[i]| ≤ n 的偏移计数数组，O(n) 时间统计中位数，避免 O(n log n) 排序。"
+    },
+    {
+      "id": "ex-2-5",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-5：按阈值 k 划分数组（≥k 放左，<k 放右）",
+      "page": 34,
+      "answerPage": 61,
+      "summary": "对撞双指针原地划分（类快排 Partition），O(n) 时间 O(1) 空间。"
+    },
+    {
+      "id": "ex-2-6",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-6：先减后增数组中查找整数 key",
+      "page": 35,
+      "answerPage": 62,
+      "summary": "先确定最小值（中位数位置），再分别在递减段与递增段执行折半查找。"
+    },
+    {
+      "id": "ex-2-7",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-7：两个升序数组的最小距离 |x - y|",
+      "page": 36,
+      "answerPage": 64,
+      "summary": "双指针同步推进（每次移动较小元素指针），2020 三元组真题的二维先导题。"
+    },
+    {
+      "id": "ex-2-8",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-8：升序数组判断是否存在两数之和等于 k",
+      "page": 37,
+      "answerPage": 65,
+      "summary": "单有序表首尾对撞双指针，O(n) 时间 O(1) 空间。"
+    },
+    {
+      "id": "ex-2-9",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 2-9：求两个升序数组的公共元素交集",
+      "page": 38,
+      "answerPage": 67,
+      "summary": "多有序表双指针匹配，相等收集并同步右移。"
+    },
+    {
+      "id": "ex-2-10",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-10：求旋转有序数组的最小元素",
+      "page": 39,
+      "answerPage": 69,
+      "summary": "折半查找模板二（区间收敛）经典应用，O(log n) 定位旋转谷底。"
+    },
+    {
+      "id": "ex-2-11",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 2-11：升序序列连续子序列条件统计",
+      "page": 40,
+      "answerPage": 70,
+      "summary": "结合有序性与预处理/双指针高效求解连续子序列问题。"
+    },
+    {
+      "id": "ex-2-12",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 2-12：两非负序列满足 ai + bj ≤ 5n 的数对个数",
+      "page": 41,
+      "answerPage": 72,
+      "summary": "利用值域与计数/前缀和或排序双指针实现高效统计。"
+    },
+    {
+      "id": "ex-2-13",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 2-13：值域 < 2n 数组中求第 k 小元素",
+      "page": 42,
+      "answerPage": 73,
+      "summary": "利用值域有限建计数数组，O(n) 累加定位第 k 小。"
+    },
+    {
+      "id": "ex-2-14",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 2-14：值域 [2n, 3n) 数组去重并升序输出",
+      "page": 43,
+      "answerPage": 75,
+      "summary": "偏移散列映射 A[i] - 2n，O(n) 同时完成去重与排序。"
+    },
+    {
+      "id": "ex-2-15",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-15：选出任意两数差 ≤ k 的最多元素个数",
+      "page": 44,
+      "answerPage": 76,
+      "summary": "值域 0 ≤ ai < n，计数数组 + 定长滑动窗口/前缀和 O(n) 求解。"
+    },
+    {
+      "id": "ex-2-16",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-16：数组中左数减右数的最大数对之差",
+      "page": 45,
+      "answerPage": 79,
+      "summary": "预处理左侧最大值或右侧最小值，O(n) 一次扫描求最大差。"
+    },
+    {
+      "id": "ex-2-17",
+      "chapter": 2,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 2-17：升序数组中统计整数 x 出现的次数",
+      "page": 46,
+      "answerPage": 80,
+      "summary": "两次区间收敛折半查找定位左右边界，时间复杂度 O(log n)。"
+    },
+    {
+      "id": "real-2010",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2010 年 42 题】一维数组循环左移 p 个位置（13 分）",
+      "page": 47,
+      "answerPage": 83,
+      "summary": "三次逆置法：逆置 [0, p-1]、逆置 [p, n-1]、整体逆置，时间 O(n)、空间 O(1)。"
+    },
+    {
+      "id": "real-2011",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2011 年 42 题】两个等长升序序列的中位数（15 分）",
+      "page": 48,
+      "answerPage": 84,
+      "summary": "双指针归并 O(n) 与区间折半缩减 O(log n) 双解法精讲。"
+    },
+    {
+      "id": "real-2013",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2013 年 41 题】寻找数组主元素（13 分）",
+      "page": 49,
+      "answerPage": 87,
+      "summary": "利用 0 ≤ ai < n 计数数组 O(n) 解法与摩尔投票 O(1) 空间最优解。"
+    },
+    {
+      "id": "real-2016",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2016 年 43 题】正整数集合划分为两个子集（13 分）",
+      "page": 50,
+      "answerPage": 90,
+      "summary": "排序 O(n log n) 与快速选择 Partition 定位 ⌊n/2⌋ 的平均 O(n) 最优解。"
+    },
+    {
+      "id": "real-2018",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2018 年 41 题】数组中未出现的最小正整数（13 分）",
+      "page": 51,
+      "answerPage": 93,
+      "summary": "鸽巢原理：答案必在 [1, n+1]，用长度 n+1 标记数组 O(n) 找出首个未出现正整数。"
+    },
+    {
+      "id": "real-2020",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2020 年 41 题】三个升序数组的三元组最小距离（13 分）",
+      "page": 52,
+      "answerPage": 95,
+      "summary": "三指针同步推进，每次仅右移当前最小值所在数组指针，时间 O(|S1|+|S2|+|S3|)。"
+    },
+    {
+      "id": "real-2025",
+      "chapter": 2,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2025 年 41 题】求 A[i]·A[j] (i ≤ j) 的最大乘积 res[i]（13 分）",
+      "page": 53,
+      "answerPage": 97,
+      "summary": "最新真题！从右向左预处理后缀最大值与后缀最小值（注意负负得正），时间 O(n)、空间 O(1)。"
+    },
+    {
+      "id": "c3-ops",
+      "chapter": 3,
+      "kind": "method",
+      "highFreq": true,
+      "title": "3.1–3.2 链表核心特点与四大基本操作模板",
+      "page": 100,
+      "summary": "牢记链表与顺序表的异同（不可随机访问、单向不可回头），吃透删除 p、插入 pre 后、头插/尾插法、已知/未知长度遍历。"
+    },
+    {
+      "id": "c3-brute",
+      "chapter": 3,
+      "kind": "method",
+      "highFreq": true,
+      "title": "3.3–3.4 链表暴力解（直接枚举 / 链表转数组）与优化判断",
+      "page": 106,
+      "summary": "空间无 O(1) 限制时可考虑链表转数组；若时间复杂度 ≥ O(n log n) 或存在未用条件，继续向优化解推进。"
+    },
+    {
+      "id": "c3-opt",
+      "chapter": 3,
+      "kind": "method",
+      "highFreq": true,
+      "title": "3.5 链表三大高频优化算法（多指针 / 散列表 / 原地逆置）",
+      "page": 109,
+      "summary": "多指针三类型（多有序链表、快慢指针找中点/环、前后指针找倒数第 k）、哈希去重，以及头插法 O(1) 原地逆置模板。"
+    },
+    {
+      "id": "ex-3-1",
+      "chapter": 3,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 3-1：合并两个带头结点升序链表为升序链表",
+      "page": 116,
+      "answerPage": 125,
+      "summary": "双指针 + 尾插法原地合并，O(m+n) 时间 O(1) 空间。"
+    },
+    {
+      "id": "ex-3-2",
+      "chapter": 3,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 3-2：合并两个升序链表为降序链表",
+      "page": 117,
+      "answerPage": 126,
+      "summary": "双指针 + 头插法天然实现逆序，一步到位 O(m+n) 时间 O(1) 空间。"
+    },
+    {
+      "id": "ex-3-3",
+      "chapter": 3,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 3-3：O(1) 空间判断单链表是否回文对称",
+      "page": 118,
+      "answerPage": 128,
+      "summary": "快慢指针找中点 + 原地逆置后半段 + 双指针逐项比对（2019 真题姊妹题）。"
+    },
+    {
+      "id": "ex-3-4",
+      "chapter": 3,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 3-4：一元稀疏多项式链表相加（按指数降序）",
+      "page": 119,
+      "answerPage": 130,
+      "summary": "双指针比较指数大小，系数相加为 0 时释放结点。"
+    },
+    {
+      "id": "ex-3-5",
+      "chapter": 3,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 3-5：O(1) 空间求两个有序链表的交集 L1∩L2",
+      "page": 120,
+      "answerPage": 133,
+      "summary": "双指针遍历，相等结点尾插保留、不等结点跳过释放。"
+    },
+    {
+      "id": "real-2009",
+      "chapter": 3,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2009 年 42 题】查找单链表倒数第 k 个结点（15 分）",
+      "page": 121,
+      "answerPage": 136,
+      "summary": "经典前后双指针：前指针先走 k 步，再同步后移至表尾，一次遍历 O(n) / O(1)。"
+    },
+    {
+      "id": "real-2012",
+      "chapter": 3,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2012 年 42 题】两单词链表共享后缀起始结点（15 分）",
+      "page": 122,
+      "answerPage": 138,
+      "summary": "求两链表长度差 |m-n|，长链表先走差值步后同步移动，首个相同指针即答案。"
+    },
+    {
+      "id": "real-2015",
+      "chapter": 3,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2015 年 41 题】删除链表中绝对值重复的结点（15 分）",
+      "page": 123,
+      "answerPage": 141,
+      "summary": "|data| ≤ n，开长度 n+1 布尔标记数组 + 前驱指针单趟删除，时间 O(m)、空间 O(n)。"
+    },
+    {
+      "id": "real-2019",
+      "chapter": 3,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2019 年 41 题】O(1) 空间交叉重排单链表（13 分）",
+      "page": 124,
+      "answerPage": 143,
+      "summary": "三步组合拳：快慢指针找中点 → 头插法逆置后半段 → 前后两段交替合并。"
+    },
+    {
+      "id": "c4-rec",
+      "chapter": 4,
+      "kind": "method",
+      "highFreq": true,
+      "title": "4.1–4.2 树思考流程、考察结构与递归遍历统一模板",
+      "page": 147,
+      "summary": "树题通常无严格复杂度限制，做对即满分！掌握二叉树（二叉链表/顺序存储）与树和森林（孩子兄弟表示法）的递归遍历框架。"
+    },
+    {
+      "id": "c4-method",
+      "chapter": 4,
+      "kind": "method",
+      "highFreq": true,
+      "title": "4.3 树的五步做题法：框架 → 填 visit(p) → 全局变量/返回值",
+      "page": 154,
+      "summary": "先在草稿纸写出标准递归遍历框架，再把题目逻辑填入 visit(p)，最后决定用全局变量还是函数返回值汇总答案（附 4.3.6 课堂练习 P.159）。"
+    },
+    {
+      "id": "c4-uf-bst",
+      "chapter": 4,
+      "kind": "method",
+      "highFreq": true,
+      "title": "4.4–4.5 并查集模板与二叉搜索树（BST）核心性质",
+      "page": 162,
+      "summary": "并查集 Find / Union 标准模板（常与图连通性/Kruskal 联动），以及 BST「左 < 根 < 右、中序遍历有序」性质。"
+    },
+    {
+      "id": "ex-4-1",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 4-1：二叉链表递归遍历基础练习",
+      "page": 164,
+      "answerPage": 175,
+      "summary": "巩固二叉树递归框架与 visit(p) 填充套路。"
+    },
+    {
+      "id": "ex-4-2",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 4-2：二叉链表转顺序存储一维数组 B[]",
+      "page": 166,
+      "answerPage": 176,
+      "summary": "利用完全二叉树父子下标映射（左 2i、右 2i+1）递归填表。"
+    },
+    {
+      "id": "ex-4-3",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 4-3：求二叉树的高度",
+      "page": 167,
+      "answerPage": 177,
+      "summary": "后序返回值模板 max(lh, rh) + 1 与先序带 depth 参数双写法。"
+    },
+    {
+      "id": "ex-4-4",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 4-4：孩子兄弟链表求树的度",
+      "page": 168,
+      "answerPage": 177,
+      "summary": "对每个结点统计其长子沿兄弟链的结点数，遍历全树更新最大度。"
+    },
+    {
+      "id": "ex-4-5",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 4-5：求二叉树的繁茂程度（各层结点数 × 深度之和）",
+      "page": 169,
+      "answerPage": 178,
+      "summary": "先序遍历传递当前深度 depth，直接累加所有结点的深度即可等价求得！"
+    },
+    {
+      "id": "ex-4-6",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 4-6：判断二叉树是否镜像对称",
+      "page": 170,
+      "answerPage": 180,
+      "summary": "双指针同步递归检查 isMirror(l->lchild, r->rchild) && isMirror(l->rchild, r->lchild)。"
+    },
+    {
+      "id": "ex-4-7",
+      "chapter": 4,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 4-7：求二叉树中两结点 p、q 的最低公共祖先（LCA）",
+      "page": 171,
+      "answerPage": 181,
+      "summary": "后序递归经典压轴：左右子树分别查找 p、q，均非空则当前根为 LCA。"
+    },
+    {
+      "id": "real-2014",
+      "chapter": 4,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2014 年 41 题】求二叉树的带权路径长度 WPL（13 分）",
+      "page": 172,
+      "answerPage": 183,
+      "summary": "先序遍历携带深度 deep，遇叶结点累加 weight * deep，简洁易拿满分。"
+    },
+    {
+      "id": "real-2017",
+      "chapter": 4,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2017 年 41 题】表达式树转等价中缀表达式（15 分）",
+      "page": 173,
+      "answerPage": 184,
+      "summary": "中序遍历框架：非根且非叶结点在递归左子树前输出 '('、递归右子树后输出 ')'。"
+    },
+    {
+      "id": "real-2022",
+      "chapter": 4,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2022 年 41 题】判断顺序存储二叉树是否为 BST（13 分）",
+      "page": 174,
+      "answerPage": 185,
+      "summary": "中序遍历顺序存储树（左 2i+1、右 2i+2），检查访问序列是否严格单调递增。"
+    },
+    {
+      "id": "real-2026",
+      "chapter": 4,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2026 年 41 题（回忆版）】二叉搜索树相关算法题（13 分）",
+      "page": 175,
+      "answerPage": 186,
+      "summary": "最新 2026 真题回忆版与完整思路解析！"
+    },
+    {
+      "id": "c5-struct",
+      "chapter": 5,
+      "kind": "method",
+      "highFreq": true,
+      "title": "5.1–5.2 图的做题方法与四大存储结构遍历模板",
+      "page": 192,
+      "summary": "重点掌握邻接矩阵（P.194）与邻接表（P.195）遍历模板，了解 * 邻接多重表（P.197）与 * 十字链表（P.199）。"
+    },
+    {
+      "id": "c5-dfs-bfs",
+      "chapter": 5,
+      "kind": "method",
+      "highFreq": true,
+      "title": "5.3.1–5.3.2 图的深度优先遍历（DFS）与广度优先遍历（BFS）",
+      "page": 201,
+      "summary": "图算法题的万能基座：visited[] 防重复访问 + 外层循环处理非连通图。"
+    },
+    {
+      "id": "c5-sp-mst",
+      "chapter": 5,
+      "kind": "method",
+      "highFreq": true,
+      "title": "5.3.3–5.3.4 最短路径（BFS / Dijkstra）与最小生成树（Prim / Kruskal）",
+      "page": 205,
+      "summary": "无权图单源最短路用 BFS，带权非负图用 Dijkstra（P.208）；MST 掌握 Prim（P.212）与 Kruskal + 并查集（P.215）。"
+    },
+    {
+      "id": "c5-topo",
+      "chapter": 5,
+      "kind": "method",
+      "highFreq": true,
+      "title": "5.3.5–5.3.6 拓扑排序（2024 真题核心）与 * 关键路径",
+      "page": 217,
+      "summary": "计算入度数组 + 队列/栈不断弹出入度为 0 顶点；每一步入度为 0 的顶点数恰好为 1 即可判定唯一拓扑序列！"
+    },
+    {
+      "id": "ex-5-1",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "习题 5-1：邻接表有向图统计出度为奇数的顶点数",
+      "page": 223,
+      "answerPage": 234,
+      "summary": "直接遍历每个顶点的边表统计长度，判断奇偶。"
+    },
+    {
+      "id": "ex-5-2",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 5-2：邻接表判断无向图是否连通",
+      "page": 224,
+      "answerPage": 235,
+      "summary": "从顶点 0 做一次 DFS/BFS，检查访问顶点数是否等于总顶点数 n。"
+    },
+    {
+      "id": "ex-5-3",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 5-3：邻接表判断无向图是否含有环",
+      "page": 225,
+      "answerPage": 236,
+      "summary": "DFS 传入父结点 parent（遇已访问且非 parent 即成环），或用并查集判同根。"
+    },
+    {
+      "id": "ex-5-4",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 5-4：调用 FindEdge() 求最小生成树权值和",
+      "page": 226,
+      "answerPage": 238,
+      "summary": "Kruskal 思想 + 并查集累加合法最小边权。"
+    },
+    {
+      "id": "ex-5-5",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 5-5：判断无向图是否为二分图",
+      "page": 227,
+      "answerPage": 239,
+      "summary": "DFS/BFS 二染色法：相邻顶点染相反色，遇冲突则返回 0。"
+    },
+    {
+      "id": "ex-5-6",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": true,
+      "title": "习题 5-6：邻接表求无向图连通分量个数",
+      "page": 228,
+      "answerPage": 241,
+      "summary": "遍历所有顶点，每触发一次未访问顶点的 DFS/BFS 计数加 1。"
+    },
+    {
+      "id": "ex-5-7",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 5-7：邻接多重表边遍历操作",
+      "page": 229,
+      "answerPage": 243,
+      "summary": "熟悉无向图邻接多重表 EBox 结点结构与 ilink/jlink 指针跳转。"
+    },
+    {
+      "id": "ex-5-8",
+      "chapter": 5,
+      "kind": "exercise",
+      "highFreq": false,
+      "title": "* 习题 5-8：十字链表判断有向完全图",
+      "page": 230,
+      "answerPage": 244,
+      "summary": "熟悉有向图十字链表结构与有向完全图弧数/互连判定。"
+    },
+    {
+      "id": "real-2021",
+      "chapter": 5,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2021 年 41 题】判断无向连通图是否存在 EL 路径（15 分）",
+      "page": 231,
+      "answerPage": 246,
+      "summary": "统计邻接矩阵每行 1 的个数（即顶点度），若奇数度顶点数为 0 或 2 返回 1，否则返回 0。"
+    },
+    {
+      "id": "real-2023",
+      "chapter": 5,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2023 年 41 题】有向图邻接矩阵求 K 顶点个数（13 分）",
+      "page": 232,
+      "answerPage": 247,
+      "summary": "一次双重循环同步统计每个顶点的出度（行和）与入度（列和），输出出度 > 入度的顶点。"
+    },
+    {
+      "id": "real-2024",
+      "chapter": 5,
+      "kind": "exam",
+      "highFreq": true,
+      "title": "【2024 年 41 题】判断有向图是否存在唯一拓扑序列（13 分）",
+      "page": 233,
+      "answerPage": 248,
+      "summary": "邻接矩阵拓扑排序：每轮恰好只有 1 个入度为 0 的顶点，累计输出 n 个顶点即返回 1。"
+    },
+    {
+      "id": "c6-syntax",
+      "chapter": 6,
+      "kind": "method",
+      "highFreq": false,
+      "title": "6.1 考场常用 C 语言函数与易错写法（INT_MAX / max / swap / i++）",
+      "page": 252,
+      "summary": "规范书写最值常量、比大小、交换函数与自增运算符，避免低级语法扣分。"
+    },
+    {
+      "id": "c6-complex",
+      "chapter": 6,
+      "kind": "method",
+      "highFreq": true,
+      "title": "6.2 时间复杂度与空间复杂度快速估算指南",
+      "page": 256,
+      "summary": "涵盖循环次数、递归调用次数、辅助数组/链表空间、递归栈深度四类常考复杂度分析。"
+    },
+    {
+      "id": "c6-write",
+      "chapter": 6,
+      "kind": "method",
+      "highFreq": true,
+      "title": "6.3 考场答题卡高分书写规范（五步分块作答法）",
+      "page": 260,
+      "summary": "草稿纸画流程图 → 答题卡分点写设计思想 → 模块化写带注释代码 → 清晰写出时间/空间复杂度。"
+    },
+    {
+      "id": "c6-mindmap",
+      "chapter": 6,
+      "kind": "mindmap",
+      "highFreq": true,
+      "title": "6.4 全书复习思维导图（顺序表 / 链表 / 树 / 图全景总览）",
+      "page": 265,
+      "summary": "讲义最后 3 页（P.264–P.266）完整梳理全书做题策略、暴力→优化路径与四大结构知识网络，考前必看！"
+    }
+  ]
+}
