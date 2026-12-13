@@ -22,11 +22,14 @@ const PoliticsStudio = lazy(() =>
 const MathStudio = lazy(() =>
   import('./math/MathStudio').then((m) => ({ default: m.MathStudio }))
 );
+const MarxismFinalStudio = lazy(() =>
+  import('./marxism-final/MarxismFinalStudio').then((m) => ({ default: m.MarxismFinalStudio }))
+);
 const GlobalBookReaderHost = lazy(() =>
   import('./components/BookReader').then((m) => ({ default: m.GlobalBookReaderHost }))
 );
 
-type MainSubject = 'home' | '408' | 'english' | 'politics' | 'math';
+type MainSubject = 'home' | '408' | 'english' | 'politics' | 'math' | 'marxism-final';
 type Four08View = 'study' | 'textbook' | 'lab' | 'sprint';
 type PoliticsTab = 'xiaosi' | 'xiao8' | 'books' | 'mindmap';
 
@@ -58,6 +61,7 @@ function parseInitialRoute(): { main: MainSubject; four08: Four08View; eng: Engl
     return { main: 'politics', four08: 'study', eng: 'home', pol };
   }
   if (h.startsWith('#/math')) return { main: 'math', four08: 'study', eng: 'home', pol: 'xiaosi' };
+  if (h.startsWith('#/marxism-final')) return { main: 'marxism-final', four08: 'study', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/408/textbook')) return { main: '408', four08: 'textbook', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/408/sprint')) return { main: '408', four08: 'sprint', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/408/lab') || h.startsWith('#animation-lab')) return { main: '408', four08: 'lab', eng: 'home', pol: 'xiaosi' };
@@ -374,6 +378,8 @@ function App() {
         }
       } else if (h.startsWith('#/math')) {
         setMainSubject('math');
+      } else if (h.startsWith('#/marxism-final')) {
+        setMainSubject('marxism-final');
       } else if (h.startsWith('#/408/textbook')) {
         setMainSubject('408');
         setFour08View('textbook');
@@ -542,6 +548,13 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const goMarxismFinal = () => {
+    setMainSubject('marxism-final');
+    setMobileMenuOpen(false);
+    if (window.location.hash !== '#/marxism-final') window.location.hash = '#/marxism-final';
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   const handlePracticeChapter = useCallback((subj: string, chapter: number, title: string) => {
     setSubject(subj);
     setChapterFilter({ chapter, title });
@@ -617,7 +630,9 @@ function App() {
         ? '考研英语（二）'
         : mainSubject === 'politics'
           ? '考研政治'
-          : '考研数学';
+          : mainSubject === 'marxism-final'
+            ? '马原期末'
+            : '考研数学';
 
   return (
     <div className={`workspace-frame ${mainSubject === 'home' ? 'home-route' : ''}`} data-theme={uiTheme}>
@@ -662,7 +677,7 @@ function App() {
       </header>
 
       {/* Mobile / Tablet One-Tap Subject Bar */}
-      <nav className="mobile-subject-strip" aria-label="快捷切换学科">
+      <nav className="mobile-subject-strip" style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }} aria-label="快捷切换学科">
         <button type="button" className={mainSubject === 'home' ? 'active' : ''} onClick={() => goHome()}>
           首页
         </button>
@@ -677,6 +692,9 @@ function App() {
         </button>
         <button type="button" className={mainSubject === 'math' ? 'active' : ''} onClick={() => goMath()}>
           数学
+        </button>
+        <button type="button" className={mainSubject === 'marxism-final' ? 'active' : ''} onClick={() => goMarxismFinal()}>
+          马原
         </button>
       </nav>
 
@@ -879,6 +897,20 @@ function App() {
               <span className="subj-code math">数学</span>
               <span className="subj-name">考研数学</span>
               <span className="subj-meta">线代导图</span>
+            </button>
+          </div>
+
+          {/* 5. 临时功能区：马原期末 */}
+          <div className={`sidebar-subject-block ${mainSubject === 'marxism-final' ? 'active' : ''}`}>
+            <button
+              type="button"
+              className={`sidebar-subject-btn ${mainSubject === 'marxism-final' ? 'active' : ''}`}
+              onClick={() => goMarxismFinal()}
+              title="马原期末复习刷题（临时独立模块 · 1387题）"
+            >
+              <span className="subj-code" style={{ background: '#3d6e5c' }}>期末</span>
+              <span className="subj-name">马原期末</span>
+              <span className="subj-meta">1387题</span>
             </button>
           </div>
         </nav>
@@ -1468,6 +1500,12 @@ function App() {
         {mainSubject === 'math' && (
           <Suspense fallback={<div className="app-shell"><div className="empty-state"><h2>正在加载考研数学思维导图…</h2></div></div>}>
             <MathStudio />
+          </Suspense>
+        )}
+
+        {mainSubject === 'marxism-final' && (
+          <Suspense fallback={<div className="app-shell"><div className="empty-state"><h2>正在加载马原期末刷题空间…</h2></div></div>}>
+            <MarxismFinalStudio />
           </Suspense>
         )}
       </div>
