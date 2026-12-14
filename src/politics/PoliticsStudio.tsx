@@ -14,6 +14,55 @@ interface XiaosiSection {
   body: string;
 }
 
+type ReciteSegment =
+  | { kind: 'prompt'; variant: 'q' | 'key' | 'intro'; text: string }
+  | { kind: 'answer'; blockIndex: number; lines: string[] };
+
+const QUESTION_LINE_RE = /^(（\d+）|\(\d+\)|原理\s*\d+|一、有明确押题|二、没有明确押题)/;
+const KEY_LINE_RE = /^(关键词|考什么|适用范围|背诵口诀)/;
+
+function splitReciteSegments(item: XiaosiSection): { segments: ReciteSegment[]; answerCount: number } {
+  const lines = item.body.split('\n').filter(Boolean);
+  if (item.id === 'intro') {
+    return {
+      segments: lines.map((text) => ({ kind: 'prompt', variant: 'intro', text })),
+      answerCount: 0,
+    };
+  }
+
+  const segments: ReciteSegment[] = [];
+  let currentAnswer: string[] | null = null;
+  let answerCount = 0;
+
+  const flushAnswer = () => {
+    if (currentAnswer && currentAnswer.length > 0) {
+      segments.push({ kind: 'answer', blockIndex: answerCount, lines: currentAnswer });
+      answerCount += 1;
+      currentAnswer = null;
+    }
+  };
+
+  for (const ln of lines) {
+    if (QUESTION_LINE_RE.test(ln)) {
+      flushAnswer();
+      segments.push({ kind: 'prompt', variant: 'q', text: ln });
+    } else if (KEY_LINE_RE.test(ln)) {
+      flushAnswer();
+      segments.push({ kind: 'prompt', variant: 'key', text: ln });
+    } else {
+      if (!currentAnswer) currentAnswer = [];
+      currentAnswer.push(ln);
+    }
+  }
+  flushAnswer();
+
+  return { segments, answerCount };
+}
+
+function getAnswerBlockKey(bookId: string, itemId: string, blockIndex: number) {
+  return `${bookId}:${itemId}:${blockIndex}`;
+}
+
 interface XiaosiData {
   mayuanByPaper: XiaosiSection[];
   mayuanByTopic: XiaosiSection[];
@@ -167,6 +216,17 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
     });
   };
 
+  const toggleCardReveal = (keys: string[], allRevealed: boolean) => {
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      for (const k of keys) {
+        if (allRevealed) next.delete(k);
+        else next.add(k);
+      }
+      return next;
+    });
+  };
+
   if (!data) {
     return (
       <div className="app-shell">
@@ -183,7 +243,7 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
       <div className="pol-subbar">
         <div>
           <h3>{heading}</h3>
-          <p>支持一键遮罩背诵自测；也可直接在网页内打开原版 PDF 划重点批注。</p>
+          <p>支持仅遮罩答案进行背诵自测，保留题目与考点提示；也可直接打开原版 PDF 划重点批注。</p>
         </div>
         <div className="pol-subbar-actions">
           <button
@@ -210,29 +270,106 @@ export function PoliticsStudio({ activeSubTab, onSubTabChange }: PoliticsStudioP
 
       <div className="pol-card-list">
         {items.map((item) => {
-          const masked = reciteMask && !revealedIds.has(item.id);
-          const lines = item.body.split('\n').filter(Boolean);
+          const { segments, answerCount } = splitReciteSegments(item);
+          const cardBlockKeys = Array.from({ length: answerCount }, (_, i) =>
+            getAnswerBlockKey(bookId, item.id, i)
+          );
+          const allCardRevealed = answerCount > 0 && cardBlockKeys.every((k) => revealedIds.has(k));
+
           return (
             <article key={item.id} className="pol-recite-card">
               <div className="pol-recite-head">
                 <h4>{item.title}</h4>
-                {reciteMask && (
-                  <button type="button" className="pol-reveal-btn" onClick={() => toggleReveal(item.id)}>
-                    {masked ? '点击显示答案' : '重新遮住'}
+                {reciteMask && answerCount > 0 && (
+                  <button
+                    type="button"
+                    className="pol-reveal-btn"
+                    onClick={() => toggleCardReveal(cardBlockKeys, allCardRevealed)}
+                  >
+                    {allCardRevealed
+                      ? answerCount > 1
+                        ? '全部重新遮住'
+                        : '重新遮住'
+                      : answerCount > 1
+                        ? '显示全部答案'
+                        : '点击显示答案'}
                   </button>
                 )}
               </div>
-              <div className={`pol-recite-body ${masked ? 'masked' : ''}`}>
-                {lines.map((ln, idx) => {
-                  const isQ = /^(（\d+）|\(\d+\)|原理\s*\d+|一、|二、|三、)/.test(ln);
-                  const isKey = /^(关键词|考什么|适用范围|背诵口诀)/.test(ln);
+              <div className="pol-recite-body">
+                {segments.map((seg, idx) => {
+                  if (seg.kind === 'prompt') {
+                    return (
+                      <p
+                        key={`p-${idx}`}
+                        className={
+                          seg.variant === 'q'
+                            ? 'pol-line-q'
+                            : seg.variant === 'key'
+                              ? 'pol-line-key'
+                              : 'pol-line-text'
+                        }
+                      >
+                        {seg.text}
+                      </p>
+                    );
+                  }
+
+                  const blockKey = getAnswerBlockKey(bookId, item.id, seg.blockIndex);
+                  const blockMasked = reciteMask && !revealedIds.has(blockKey);
+
+                  if (!reciteMask) {
+                    return (
+                      <div key={`a-${seg.blockIndex}`} className="pol-answer-block">
+                        {seg.lines.map((ln, lineIdx) => (
+                          <p key={lineIdx} className="pol-line-text">
+                            {ln}
+                          </p>
+                        ))}
+                      </div>
+                    );
+                  }
+
+                  if (blockMasked) {
+                    return (
+                      <div key={`a-${seg.blockIndex}`} className="pol-answer-block masked">
+                        <div className="pol-answer-blur" aria-hidden="true">
+                          {seg.lines.map((ln, lineIdx) => (
+                            <p key={lineIdx} className="pol-line-text">
+                              {ln}
+                            </p>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          className="pol-answer-mask-trigger"
+                          onClick={() => toggleReveal(blockKey)}
+                        >
+                          <span>👁 点击显示答案</span>
+                        </button>
+                      </div>
+                    );
+                  }
+
                   return (
-                    <p
-                      key={idx}
-                      className={isQ ? 'pol-line-q' : isKey ? 'pol-line-key' : 'pol-line-text'}
-                    >
-                      {ln}
-                    </p>
+                    <div key={`a-${seg.blockIndex}`} className="pol-answer-block revealed">
+                      {answerCount > 1 && (
+                        <div className="pol-answer-inline-bar">
+                          <button
+                            type="button"
+                            className="pol-reveal-inline-btn"
+                            onClick={() => toggleReveal(blockKey)}
+                          >
+                            重新遮住
+                          </button>
+                        </div>
+                      )}
+                      {seg.lines.map((ln, lineIdx) => (
+                        <p key={lineIdx} className="pol-line-text">
+                          {ln}
+                        </p>
+                      ))}
+                    </div>
                   );
                 })}
               </div>
