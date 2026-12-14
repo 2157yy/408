@@ -17,6 +17,7 @@ import { BOOK_PACK_SHARDS } from './bookPackIndex';
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
   run(): Promise<{ success: boolean; meta: Record<string, unknown> }>;
 }
 
@@ -56,8 +57,60 @@ const pageInFlight = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
 const pageMemCache = new Map<string, Uint8Array<ArrayBuffer>>();
 let pageMemCacheBytes = 0;
 let readerNotesTableReady = false;
+let userNotesTablesReady = false;
 
 const MAX_READER_NOTES_BYTES = 1_500_000;
+const MAX_USER_NOTE_BYTES = 450_000;
+const MAX_NOTE_IMG_JSON_BYTES = 900_000;
+const MAX_NOTE_IMG_B64_CHARS = 760_000;
+const ALLOWED_NOTE_IMG_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+async function ensureUserNotesTables(db: D1Database): Promise<void> {
+  if (userNotesTablesReady) return;
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS user_notes (
+       id TEXT PRIMARY KEY,
+       user_id TEXT NOT NULL,
+       subject TEXT NOT NULL DEFAULT '408',
+       category TEXT NOT NULL DEFAULT '手写拍照',
+       title TEXT NOT NULL,
+       tags_json TEXT NOT NULL DEFAULT '[]',
+       content TEXT NOT NULL DEFAULT '',
+       pinned INTEGER NOT NULL DEFAULT 0,
+       created_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL
+     )`
+  ).run();
+  await db.prepare(
+    `CREATE INDEX IF NOT EXISTS idx_user_notes_user_subj
+       ON user_notes (user_id, subject, updated_at DESC)`
+  ).run();
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS user_note_images (
+       id TEXT PRIMARY KEY,
+       user_id TEXT NOT NULL,
+       mime TEXT NOT NULL,
+       data_b64 TEXT NOT NULL,
+       size_bytes INTEGER NOT NULL,
+       created_at TEXT NOT NULL
+     )`
+  ).run();
+  await db.prepare(
+    `CREATE INDEX IF NOT EXISTS idx_user_note_images_user
+       ON user_note_images (user_id, created_at DESC)`
+  ).run();
+  userNotesTablesReady = true;
+}
+
+function base64ToUint8Array(b64: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64);
+  const buf = new ArrayBuffer(bin.length);
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
 
 function memCacheGet(key: string): Uint8Array<ArrayBuffer> | null {
   const hit = pageMemCache.get(key);
@@ -1076,6 +1129,230 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           .bind(user.id, bookId, JSON.stringify(body.notes), now)
           .run();
         return jsonResponse({ ok: true, updatedAt: now });
+      }
+    }
+
+    // 9. Personal Obsidian-style User Notes (Cloudflare D1, per user)
+    if (route === 'notes' || route.startsWith('notes/')) {
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) throw new HttpError(401, '请先登录账号');
+      await ensureUserNotesTables(env.DB);
+
+      const noteIdParam = route.startsWith('notes/') ? route.slice('notes/'.length).trim() : '';
+
+      if (route === 'notes' && method === 'GET') {
+        const subjectParam = (url.searchParams.get('subject') || '').trim();
+        type NoteRow = {
+          id: string;
+          subject: string;
+          category: string;
+          title: string;
+          tags_json: string;
+          content: string;
+          pinned: number;
+          created_at: string;
+          updated_at: string;
+        };
+        const res = subjectParam
+          ? await env.DB.prepare(
+              `SELECT id, subject, category, title, tags_json, content, pinned, created_at, updated_at
+               FROM user_notes WHERE user_id = ? AND subject = ?
+               ORDER BY pinned DESC, updated_at DESC LIMIT 300`
+            )
+              .bind(user.id, subjectParam.slice(0, 24))
+              .all<NoteRow>()
+          : await env.DB.prepare(
+              `SELECT id, subject, category, title, tags_json, content, pinned, created_at, updated_at
+               FROM user_notes WHERE user_id = ?
+               ORDER BY pinned DESC, updated_at DESC LIMIT 300`
+            )
+              .bind(user.id)
+              .all<NoteRow>();
+
+        const notes = (res.results || []).map((row) => {
+          let tags: string[] = [];
+          try {
+            const parsed = JSON.parse(row.tags_json);
+            if (Array.isArray(parsed)) tags = parsed.filter((t): t is string => typeof t === 'string');
+          } catch {
+            tags = [];
+          }
+          return {
+            id: row.id,
+            subject: row.subject,
+            category: row.category,
+            title: row.title,
+            tags,
+            content: row.content,
+            pinned: Boolean(row.pinned),
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          };
+        });
+        return jsonResponse({ notes });
+      }
+
+      if ((route === 'notes' && method === 'POST') || (noteIdParam && method === 'PUT')) {
+        const body = await readBoundedJson<{
+          id?: unknown;
+          subject?: unknown;
+          category?: unknown;
+          title?: unknown;
+          tags?: unknown;
+          content?: unknown;
+          pinned?: unknown;
+          createdAt?: unknown;
+        }>(request, MAX_USER_NOTE_BYTES);
+
+        const rawId = noteIdParam || (typeof body.id === 'string' ? body.id.trim() : '');
+        const id = rawId || `un_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+        if (!/^[a-z0-9_-]{4,64}$/i.test(id)) {
+          throw new HttpError(400, '无效的笔记 ID');
+        }
+
+        const existing = await env.DB.prepare('SELECT user_id, created_at FROM user_notes WHERE id = ?')
+          .bind(id)
+          .first<{ user_id: string; created_at: string }>();
+        if (existing && existing.user_id !== user.id) {
+          throw new HttpError(403, '无权修改该笔记');
+        }
+
+        const subject =
+          typeof body.subject === 'string' && body.subject.trim()
+            ? body.subject.trim().slice(0, 24)
+            : '408';
+        const category =
+          typeof body.category === 'string' && body.category.trim()
+            ? body.category.trim().slice(0, 32)
+            : '手写拍照';
+        const title =
+          typeof body.title === 'string' && body.title.trim()
+            ? body.title.trim().slice(0, 120)
+            : '未命名笔记';
+        const content = typeof body.content === 'string' ? body.content.slice(0, 380_000) : '';
+        const tags = Array.isArray(body.tags)
+          ? [...new Set(body.tags.filter((t): t is string => typeof t === 'string').map((t) => t.trim().replace(/^#+/, '').slice(0, 24)).filter(Boolean))].slice(0, 16)
+          : [];
+        const pinned = body.pinned ? 1 : 0;
+        const now = new Date().toISOString();
+        const createdAt =
+          existing?.created_at ||
+          (typeof body.createdAt === 'string' && !Number.isNaN(Date.parse(body.createdAt))
+            ? body.createdAt
+            : now);
+
+        await env.DB.prepare(
+          `INSERT INTO user_notes (id, user_id, subject, category, title, tags_json, content, pinned, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             subject = excluded.subject,
+             category = excluded.category,
+             title = excluded.title,
+             tags_json = excluded.tags_json,
+             content = excluded.content,
+             pinned = excluded.pinned,
+             updated_at = excluded.updated_at`
+        )
+          .bind(id, user.id, subject, category, title, JSON.stringify(tags), content, pinned, createdAt, now)
+          .run();
+
+        return jsonResponse({
+          ok: true,
+          note: {
+            id,
+            subject,
+            category,
+            title,
+            tags,
+            content,
+            pinned: Boolean(pinned),
+            createdAt,
+            updatedAt: now,
+          },
+        });
+      }
+
+      if (noteIdParam && method === 'DELETE') {
+        if (!/^[a-z0-9_-]{4,64}$/i.test(noteIdParam)) {
+          throw new HttpError(400, '无效的笔记 ID');
+        }
+        await env.DB.prepare('DELETE FROM user_notes WHERE id = ? AND user_id = ?')
+          .bind(noteIdParam, user.id)
+          .run();
+        return jsonResponse({ ok: true, id: noteIdParam });
+      }
+    }
+
+    // 10. Private Note Images (handwritten photos & desktop screenshots stored in D1)
+    if (route === 'note-img' && method === 'POST') {
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) throw new HttpError(401, '请先登录账号后再上传云端图片');
+      await ensureUserNotesTables(env.DB);
+
+      const body = await readBoundedJson<{ mime?: unknown; dataB64?: unknown }>(request, MAX_NOTE_IMG_JSON_BYTES);
+      const mime = typeof body.mime === 'string' ? body.mime.trim().toLowerCase() : '';
+      if (!ALLOWED_NOTE_IMG_MIMES.has(mime)) {
+        throw new HttpError(400, '仅支持 JPEG / PNG / WebP 图片');
+      }
+      if (typeof body.dataB64 !== 'string') {
+        throw new HttpError(400, '缺少图片数据');
+      }
+      const cleanedB64 = body.dataB64.replace(/^data:image\/[a-z+.-]+;base64,/i, '').replace(/\s+/g, '');
+      if (!cleanedB64 || cleanedB64.length > MAX_NOTE_IMG_B64_CHARS || !/^[A-Za-z0-9+/=]+$/.test(cleanedB64)) {
+        throw new HttpError(413, '压缩后的图片仍然过大或格式无效，请重试');
+      }
+      const sizeBytes = Math.floor((cleanedB64.length * 3) / 4);
+      const id = `ni_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+      const now = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO user_note_images (id, user_id, mime, data_b64, size_bytes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+        .bind(id, user.id, mime, cleanedB64, sizeBytes, now)
+        .run();
+
+      return jsonResponse({
+        ok: true,
+        id,
+        url: `/api/note-img/${id}`,
+        mime,
+        sizeBytes,
+      });
+    }
+
+    if (route.startsWith('note-img/')) {
+      const imgId = route.slice('note-img/'.length).trim();
+      if (!/^ni_[a-z0-9]{8,24}$/i.test(imgId)) {
+        return jsonResponse({ error: '无效的图片编号' }, 400);
+      }
+      const user = await resolveSessionUser(request, env.DB);
+      if (!user) return jsonResponse({ error: '请先登录查看私人笔记图片' }, 401);
+      await ensureUserNotesTables(env.DB);
+
+      if (method === 'GET') {
+        const row = await env.DB.prepare('SELECT user_id, mime, data_b64 FROM user_note_images WHERE id = ?')
+          .bind(imgId)
+          .first<{ user_id: string; mime: string; data_b64: string }>();
+        if (!row || row.user_id !== user.id) {
+          return jsonResponse({ error: '图片不存在' }, 404);
+        }
+        const bytes = base64ToUint8Array(row.data_b64);
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': row.mime,
+            'Cache-Control': 'private, max-age=31536000, immutable',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
+      }
+
+      if (method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM user_note_images WHERE id = ? AND user_id = ?')
+          .bind(imgId, user.id)
+          .run();
+        return jsonResponse({ ok: true, id: imgId });
       }
     }
 

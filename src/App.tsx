@@ -30,7 +30,7 @@ const GlobalBookReaderHost = lazy(() =>
 );
 
 type MainSubject = 'home' | '408' | 'english' | 'politics' | 'math' | 'marxism-final';
-type Four08View = 'study' | 'textbook' | 'lab' | 'sprint';
+type Four08View = 'study' | 'textbook' | 'lab' | 'sprint' | 'notes';
 type PoliticsTab = 'xiaosi' | 'xiao8' | 'books' | 'mindmap';
 
 const asset = (file: string) => `/assets/${encodeURIComponent(file)}`;
@@ -63,6 +63,7 @@ function parseInitialRoute(): { main: MainSubject; four08: Four08View; eng: Engl
   if (h.startsWith('#/math')) return { main: 'math', four08: 'study', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/marxism-final')) return { main: 'marxism-final', four08: 'study', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/408/textbook')) return { main: '408', four08: 'textbook', eng: 'home', pol: 'xiaosi' };
+  if (h.startsWith('#/408/notes')) return { main: '408', four08: 'notes', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/408/sprint')) return { main: '408', four08: 'sprint', eng: 'home', pol: 'xiaosi' };
   if (h.startsWith('#/408/lab') || h.startsWith('#animation-lab')) return { main: '408', four08: 'lab', eng: 'home', pol: 'xiaosi' };
   return { main: '408', four08: 'study', eng: 'home', pol: 'xiaosi' };
@@ -383,6 +384,9 @@ function App() {
       } else if (h.startsWith('#/408/textbook')) {
         setMainSubject('408');
         setFour08View('textbook');
+      } else if (h.startsWith('#/408/notes')) {
+        setMainSubject('408');
+        setFour08View('notes');
       } else if (h.startsWith('#/408/sprint')) {
         setMainSubject('408');
         setFour08View('sprint');
@@ -792,6 +796,13 @@ function App() {
                 >
                   冲刺笔记与思维导图
                 </button>
+                <button
+                  type="button"
+                  className={four08View === 'notes' ? 'active' : ''}
+                  onClick={() => go408('notes')}
+                >
+                  📝 我的手写/截屏笔记库
+                </button>
               </div>
             )}
           </div>
@@ -1035,7 +1046,10 @@ function App() {
               <button type="button" className={four08View === 'sprint' ? 'selected' : ''} onClick={() => go408('sprint')}>
                 <span>04</span> 冲刺笔记与导图
               </button>
-              <span className="tabs-note">2027 王道教材 + 算法题讲义 + 计网背诵手册 + 13 篇精华笔记</span>
+              <button type="button" className={four08View === 'notes' ? 'selected' : ''} onClick={() => go408('notes')}>
+                <span>05</span> 笔记库（拍照/贴图）
+              </button>
+              <span className="tabs-note">2027 王道教材 + 算法题讲义 + 计网背诵手册 + Obsidian 拍照贴图笔记</span>
             </nav>
 
             {four08View === 'study' ? (
@@ -1452,9 +1466,9 @@ function App() {
                   onZoomFigure={(file) => setZoom(file)}
                 />
               </Suspense>
-            ) : four08View === 'sprint' ? (
+            ) : four08View === 'sprint' || four08View === 'notes' ? (
               <Suspense fallback={<div className="empty-state"><h2>正在加载 408 冲刺笔记与思维导图…</h2></div>}>
-                <SprintNotesView />
+                <SprintNotesView initialSub={four08View === 'notes' ? 'my-notes' : 'algo-handbook'} />
               </Suspense>
             ) : (
               <Suspense fallback={<div className="empty-state"><h2>正在装订动画实验室…</h2></div>}>

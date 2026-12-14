@@ -1,9 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { cloudSync } from '../cloudSync';
 import { warmBookReader } from '../components/bookPageCache';
 import { openInPageReader } from '../components/BookReader';
 import { InteractiveMindMap } from '../components/InteractiveMindMap';
 import { MarkdownNoteViewer, type StudyNoteDoc } from '../components/MarkdownNoteViewer';
+import { ObsidianNoteEditor, type EditorViewMode } from '../components/ObsidianNoteEditor';
 import { DS_MINDMAP } from '../data/mindmaps';
+import {
+  countImagesInMarkdown,
+  createBlankNote,
+  deleteUserNoteCloud,
+  formatShortTime,
+  loadLocalUserNotes,
+  saveLocalUserNotes,
+  saveUserNoteCloud,
+  sortNotes,
+  syncAndMergeUserNotes,
+  type UserNote,
+} from '../utils/noteStorage';
 
 type SprintSub = 'algo-handbook' | 'cn-handbook' | 'ds-mindmap' | 'my-notes' | 'cloud-vault';
 
@@ -66,9 +80,13 @@ const INPAGE_BOOKS_408 = [
   { bookId: 'wd-cn', title: '2027 王道《计算机网络》高清带书签版（316 页）', tag: '王道教材', pages: 316, desc: '内嵌 419 条原书目录书签，配合冲刺背诵手册对照学习。' },
 ];
 
-export function SprintNotesView() {
-  const [sub, setSub] = useState<SprintSub>('algo-handbook');
+export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?: SprintSub } = {}) {
+  const [sub, setSub] = useState<SprintSub>(initialSub);
   const [data, setData] = useState<{ cn: CnHandbookData; notes: StudyNoteDoc[]; algo: AlgoHandbookData } | null>(null);
+
+  useEffect(() => {
+    setSub(initialSub);
+  }, [initialSub]);
 
   // Algo Handbook state
   const [algoCh, setAlgoCh] = useState<number>(0);
@@ -97,9 +115,146 @@ export function SprintNotesView() {
     }
   });
 
-  // 408 Notes state
+  // 408 Notes state (built-in + personal Obsidian vault)
   const [noteCat, setNoteCat] = useState('全部');
-  const [activeNoteId, setActiveNoteId] = useState('f408-wangdao-os');
+  const [noteSearch, setNoteSearch] = useState('');
+  const [userNotes, setUserNotes] = useState<UserNote[]>(() => loadLocalUserNotes('408'));
+  const [activeNoteId, setActiveNoteId] = useState<string>(() => {
+    const initialUser = loadLocalUserNotes('408');
+    return initialUser[0]?.id || 'f408-wangdao-os';
+  });
+  const [editorInitialMode, setEditorInitialMode] = useState<EditorViewMode>('read');
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => Boolean(cloudSync.user));
+  const [noteSaveStatus, setNoteSaveStatus] = useState<'saved' | 'saving' | 'local' | 'error'>(() =>
+    cloudSync.user ? 'saved' : 'local'
+  );
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingNoteRef = useRef<UserNote | null>(null);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      const signedIn = Boolean(cloudSync.user);
+      setIsLoggedIn(signedIn);
+      if (!signedIn) {
+        setNoteSaveStatus('local');
+      }
+    };
+    syncAuth();
+    return cloudSync.subscribe(syncAuth);
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let alive = true;
+    setNoteSaveStatus('saving');
+    syncAndMergeUserNotes('408').then((res) => {
+      if (!alive) return;
+      setUserNotes(res.notes);
+      setNoteSaveStatus('saved');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isLoggedIn]);
+
+  // Flush debounced cloud save on unmount
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      if (pendingNoteRef.current && cloudSync.user) {
+        void saveUserNoteCloud(pendingNoteRef.current);
+      }
+    };
+  }, []);
+
+  const handleUpdateUserNote = useCallback(
+    (updated: UserNote) => {
+      setUserNotes((prev) => {
+        const next = prev.map((n) => (n.id === updated.id ? updated : n)).sort(sortNotes);
+        saveLocalUserNotes(next, '408');
+        return next;
+      });
+      if (!isLoggedIn) {
+        setNoteSaveStatus('local');
+        return;
+      }
+      pendingNoteRef.current = updated;
+      setNoteSaveStatus('saving');
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        const toSave = pendingNoteRef.current;
+        pendingNoteRef.current = null;
+        saveTimerRef.current = null;
+        if (!toSave) return;
+        saveUserNoteCloud(toSave).then((saved) => {
+          setNoteSaveStatus(saved ? 'saved' : 'error');
+        });
+      }, 750);
+    },
+    [isLoggedIn]
+  );
+
+  const handleCreateUserNote = useCallback(
+    (preset?: Partial<UserNote>) => {
+      const fresh = createBlankNote({ subject: '408', ...preset });
+      setUserNotes((prev) => {
+        const next = [fresh, ...prev].sort(sortNotes);
+        saveLocalUserNotes(next, '408');
+        return next;
+      });
+      setNoteCat('全部');
+      setNoteSearch('');
+      setActiveNoteId(fresh.id);
+      setEditorInitialMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'edit');
+      if (isLoggedIn) {
+        setNoteSaveStatus('saving');
+        saveUserNoteCloud(fresh).then((saved) => {
+          setNoteSaveStatus(saved ? 'saved' : 'error');
+        });
+      } else {
+        setNoteSaveStatus('local');
+      }
+    },
+    [isLoggedIn]
+  );
+
+  const handleDeleteUserNote = useCallback(
+    (id: string) => {
+      if (saveTimerRef.current !== null && pendingNoteRef.current?.id === id) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        pendingNoteRef.current = null;
+      }
+      setUserNotes((prev) => {
+        const next = prev.filter((n) => n.id !== id);
+        saveLocalUserNotes(next, '408');
+        if (activeNoteId === id) {
+          setActiveNoteId(next[0]?.id || data?.notes[0]?.id || 'f408-wangdao-os');
+        }
+        return next;
+      });
+      if (isLoggedIn) {
+        void deleteUserNoteCloud(id);
+      }
+    },
+    [activeNoteId, data, isLoggedIn]
+  );
+
+  const handleForkBuiltInNote = useCallback(
+    (doc: StudyNoteDoc) => {
+      handleCreateUserNote({
+        title: `${doc.title}（我的批注版）`,
+        category: doc.category || '408 真题复盘',
+        tags: ['批注整理'],
+        content: doc.content,
+      });
+    },
+    [handleCreateUserNote]
+  );
 
   useEffect(() => {
     let alive = true;
@@ -170,20 +325,81 @@ export function SprintNotesView() {
   }, [data, cnCh, onlyHighFreq, cnSearch]);
 
   const noteCategories = useMemo(() => {
-    if (!data) return ['全部'];
-    return ['全部', ...new Set(data.notes.map((n) => n.category))];
-  }, [data]);
+    const builtInCats = data ? data.notes.map((n) => n.category) : [];
+    const userCats = userNotes.map((n) => n.category);
+    return ['全部', '我的笔记', ...new Set([...userCats, ...builtInCats])];
+  }, [data, userNotes]);
 
-  const visibleNotes = useMemo(() => {
+  const visibleUserNotes = useMemo(() => {
+    const q = noteSearch.trim().toLowerCase();
+    return userNotes.filter((n) => {
+      if (noteCat !== '全部' && noteCat !== '我的笔记' && n.category !== noteCat) return false;
+      if (q) {
+        const hay = `${n.title} ${n.category} ${n.tags.join(' ')} ${n.content}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [userNotes, noteCat, noteSearch]);
+
+  const visibleBuiltInNotes = useMemo(() => {
     if (!data) return [];
-    if (noteCat === '全部') return data.notes;
-    return data.notes.filter((n) => n.category === noteCat);
-  }, [data, noteCat]);
+    if (noteCat === '我的笔记') return [];
+    const q = noteSearch.trim().toLowerCase();
+    return data.notes.filter((n) => {
+      if (noteCat !== '全部' && n.category !== noteCat) return false;
+      if (q) {
+        const hay = `${n.title} ${n.category} ${n.subtitle || ''} ${n.content}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [data, noteCat, noteSearch]);
 
-  const currentNote = useMemo(() => {
-    if (!data) return null;
-    return data.notes.find((n) => n.id === activeNoteId) || visibleNotes[0] || data.notes[0] || null;
-  }, [data, activeNoteId, visibleNotes]);
+  const activeUserNote = useMemo(
+    () => userNotes.find((n) => n.id === activeNoteId) || null,
+    [userNotes, activeNoteId]
+  );
+
+  const currentBuiltInNote = useMemo(() => {
+    if (!data || activeUserNote) return null;
+    return (
+      data.notes.find((n) => n.id === activeNoteId) ||
+      visibleBuiltInNotes[0] ||
+      data.notes[0] ||
+      null
+    );
+  }, [data, activeNoteId, activeUserNote, visibleBuiltInNotes]);
+
+  const allNoteTitles = useMemo(() => {
+    const titles = [...userNotes.map((n) => n.title), ...(data?.notes.map((n) => n.title) || [])];
+    return [...new Set(titles.filter(Boolean))];
+  }, [userNotes, data]);
+
+  const handleOpenWikiLink = useCallback(
+    (targetTitle: string) => {
+      const target = targetTitle.trim().toLowerCase();
+      if (!target) return;
+      const foundUser =
+        userNotes.find((n) => n.title.toLowerCase() === target) ||
+        userNotes.find((n) => n.title.toLowerCase().includes(target));
+      if (foundUser) {
+        setActiveNoteId(foundUser.id);
+        setEditorInitialMode('read');
+        return;
+      }
+      const foundBuiltIn =
+        data?.notes.find((n) => n.title.toLowerCase() === target) ||
+        data?.notes.find((n) => n.title.toLowerCase().includes(target));
+      if (foundBuiltIn) {
+        setActiveNoteId(foundBuiltIn.id);
+        return;
+      }
+      // Classic Obsidian behavior: clicking an uncreated [[link]] creates the note!
+      handleCreateUserNote({ title: targetTitle.trim(), category: '手写拍照' });
+    },
+    [userNotes, data, handleCreateUserNote]
+  );
 
   if (!data) {
     return (
@@ -228,8 +444,8 @@ export function SprintNotesView() {
           className={`lab-filter-pill ${sub === 'my-notes' ? 'active' : ''}`}
           onClick={() => setSub('my-notes')}
         >
-          <span>我的 408 精华笔记库</span>
-          <em>{data.notes.length} 篇</em>
+          <span>📝 我的 408 笔记库（拍照/贴图）</span>
+          <em>{data.notes.length + userNotes.length} 篇</em>
         </button>
         <button
           type="button"
@@ -493,10 +709,47 @@ export function SprintNotesView() {
       {/* 2. 数据结构全 8 章思维导图 */}
       {sub === 'ds-mindmap' && <InteractiveMindMap doc={DS_MINDMAP} />}
 
-      {/* 3. 我的 408 精华笔记库 */}
+      {/* 3. 我的 408 精华笔记库（Obsidian 风格：支持手机拍照手写笔记 + 电脑截屏粘贴 + 双链） */}
       {sub === 'my-notes' && (
         <section className="notes-split-layout">
           <aside className="notes-sidebar">
+            <div className="obs-sidebar-actions">
+              <button
+                type="button"
+                className="obs-new-btn"
+                onClick={() =>
+                  handleCreateUserNote({
+                    category: '手写拍照',
+                    tags: ['手写笔记'],
+                  })
+                }
+              >
+                + 📷 手写拍照笔记
+              </button>
+              <button
+                type="button"
+                className="obs-new-btn secondary"
+                onClick={() =>
+                  handleCreateUserNote({
+                    category: '电脑截屏',
+                    tags: ['截屏错题'],
+                  })
+                }
+              >
+                + 📋 截屏整理笔记
+              </button>
+            </div>
+
+            <label className="obs-sidebar-search">
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                value={noteSearch}
+                onChange={(e) => setNoteSearch(e.target.value)}
+                placeholder="搜标题、#标签或正文…"
+              />
+            </label>
+
             <div className="notes-cat-bar">
               {noteCategories.map((c) => (
                 <button
@@ -505,33 +758,130 @@ export function SprintNotesView() {
                   className={noteCat === c ? 'active' : ''}
                   onClick={() => {
                     setNoteCat(c);
-                    const first = c === '全部' ? data.notes[0] : data.notes.find((n) => n.category === c);
-                    if (first) setActiveNoteId(first.id);
+                    if (c === '我的笔记') {
+                      if (userNotes[0]) setActiveNoteId(userNotes[0].id);
+                      return;
+                    }
+                    const firstUser = c === '全部' ? userNotes[0] : userNotes.find((n) => n.category === c);
+                    if (firstUser) {
+                      setActiveNoteId(firstUser.id);
+                      return;
+                    }
+                    const firstBuiltIn = c === '全部' ? data.notes[0] : data.notes.find((n) => n.category === c);
+                    if (firstBuiltIn) setActiveNoteId(firstBuiltIn.id);
                   }}
                 >
                   {c}
                 </button>
               ))}
             </div>
+
             <div className="notes-list">
-              {visibleNotes.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  className={`notes-list-item ${currentNote?.id === n.id ? 'active' : ''}`}
-                  onClick={() => setActiveNoteId(n.id)}
-                >
-                  <strong>{n.title}</strong>
-                  <small>
-                    {n.category} · {n.imageCount > 0 ? `${n.imageCount} 图` : `${n.charCount} 字`}
-                  </small>
-                </button>
-              ))}
+              {visibleUserNotes.length > 0 && (
+                <>
+                  <div className="obs-section-label">
+                    <span>我的笔记（可拍图/贴图）</span>
+                    <span>{visibleUserNotes.length}</span>
+                  </div>
+                  {visibleUserNotes.map((n) => {
+                    const imgCnt = countImagesInMarkdown(n.content);
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className={`notes-list-item ${activeUserNote?.id === n.id ? 'active' : ''}`}
+                        onClick={() => {
+                          setActiveNoteId(n.id);
+                          setEditorInitialMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'read');
+                        }}
+                      >
+                        <div className="obs-item-top">
+                          {n.pinned && <span className="obs-item-badge pin">📌 置顶</span>}
+                          <span className="obs-item-badge">{n.category}</span>
+                        </div>
+                        <strong>{n.title || '未命名笔记'}</strong>
+                        <small>
+                          {imgCnt > 0 ? `🖼 ${imgCnt} 图 · ` : ''}
+                          {formatShortTime(n.updatedAt) || '刚刚'}
+                          {n.tags.length > 0 ? ` · #${n.tags[0]}` : ''}
+                        </small>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+
+              {visibleBuiltInNotes.length > 0 && (
+                <>
+                  <div className="obs-section-label">
+                    <span>408 内置精华库</span>
+                    <span>{visibleBuiltInNotes.length}</span>
+                  </div>
+                  {visibleBuiltInNotes.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className={`notes-list-item ${!activeUserNote && currentBuiltInNote?.id === n.id ? 'active' : ''}`}
+                      onClick={() => setActiveNoteId(n.id)}
+                    >
+                      <strong>{n.title}</strong>
+                      <small>
+                        {n.category} · {n.imageCount > 0 ? `${n.imageCount} 图` : `${n.charCount} 字`}
+                      </small>
+                    </button>
+                  ))}
+                </>
+              )}
+
+              {visibleUserNotes.length === 0 && visibleBuiltInNotes.length === 0 && (
+                <div className="md-empty-hint" style={{ padding: '14px 8px' }}>
+                  {noteCat === '我的笔记'
+                    ? '还没有个人笔记，点上方「+ 📷 手写拍照笔记」或「+ 📋 截屏整理笔记」即可创建。'
+                    : '没有匹配的笔记。'}
+                </div>
+              )}
             </div>
           </aside>
 
           <div className="notes-main-pane">
-            {currentNote && <MarkdownNoteViewer note={currentNote} />}
+            {activeUserNote ? (
+              <ObsidianNoteEditor
+                note={activeUserNote}
+                allNoteTitles={allNoteTitles}
+                isLoggedIn={isLoggedIn}
+                saveStatus={noteSaveStatus}
+                initialMode={editorInitialMode}
+                onChange={handleUpdateUserNote}
+                onDelete={handleDeleteUserNote}
+                onOpenWikiLink={handleOpenWikiLink}
+              />
+            ) : currentBuiltInNote ? (
+              <MarkdownNoteViewer
+                note={currentBuiltInNote}
+                onOpenWikiLink={handleOpenWikiLink}
+                headerActions={
+                  <button
+                    type="button"
+                    className="obs-fork-btn"
+                    onClick={() => handleForkBuiltInNote(currentBuiltInNote)}
+                  >
+                    ✎ 复制为我的可编辑笔记
+                  </button>
+                }
+              />
+            ) : (
+              <div className="empty-state">
+                <div>📝</div>
+                <h2>创建你的第一篇 408 Obsidian 笔记</h2>
+                <p>支持手机直接拍照上传手写笔记，也支持电脑截屏按 ⌘V / Ctrl+V 秒粘贴，登录后自动多端云同步。</p>
+                <button
+                  type="button"
+                  onClick={() => handleCreateUserNote({ category: '手写拍照', tags: ['手写笔记'] })}
+                >
+                  + 立即新建笔记
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}

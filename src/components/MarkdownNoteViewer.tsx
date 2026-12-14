@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { resolveGuestImageUrl } from '../utils/noteStorage';
 
 export interface StudyNoteDoc {
   id: string;
@@ -141,15 +142,38 @@ function parseMarkdownBlocks(md: string): Block[] {
   return blocks;
 }
 
-function renderInline(text: string) {
-  // Split by **bold** and `code`
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+function renderInline(text: string, onOpenWikiLink?: (target: string) => void) {
+  // Split by **bold**, ==highlight==, `code`, and [[wikilink]]
+  const parts = text.split(/(\*\*[^*]+\*\*|==[^=]+==|`[^`]+`|\[\[[^\]]+\]\])/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
     }
+    if (part.startsWith('==') && part.endsWith('==') && part.length > 4) {
+      return <mark key={idx} className="md-highlight">{part.slice(2, -2)}</mark>;
+    }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return <code key={idx} className="md-inline-code">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith('[[') && part.endsWith(']]') && part.length > 4) {
+      const inner = part.slice(2, -2).trim();
+      const [targetRaw, aliasRaw] = inner.split('|');
+      const target = (targetRaw || '').trim();
+      const label = (aliasRaw || target).trim();
+      if (onOpenWikiLink) {
+        return (
+          <button
+            key={idx}
+            type="button"
+            className="md-wikilink"
+            onClick={() => onOpenWikiLink(target)}
+            title={`跳转到笔记：${target}`}
+          >
+            {label}
+          </button>
+        );
+      }
+      return <span key={idx} className="md-wikilink static">{label}</span>;
     }
     return <span key={idx}>{part}</span>;
   });
@@ -162,12 +186,79 @@ function resolveNoteImgSrc(src: string): string {
   return src;
 }
 
+function ResolvedNoteImg({
+  src,
+  alt,
+  onZoom,
+}: {
+  src: string;
+  alt: string;
+  onZoom: (resolvedUrl: string) => void;
+}) {
+  const isLocal = src.startsWith('local-img://');
+  const [resolved, setResolved] = useState<string>(() => (isLocal ? '' : resolveNoteImgSrc(src)));
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    if (!isLocal) {
+      setResolved(resolveNoteImgSrc(src));
+      setMissing(false);
+      return;
+    }
+    let cancelled = false;
+    resolveGuestImageUrl(src).then((url) => {
+      if (cancelled) return;
+      if (url) {
+        setResolved(url);
+        setMissing(false);
+      } else {
+        setMissing(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [src, isLocal]);
+
+  if (missing) {
+    return (
+      <div className="md-img-missing">
+        🖼 本地图片未在当前设备找到（登录账号后可跨设备同步图片）
+      </div>
+    );
+  }
+  if (!resolved) {
+    return <div className="md-img-loading">正在加载图片…</div>;
+  }
+
+  return (
+    <button type="button" className="md-img-btn" onClick={() => onZoom(resolved)}>
+      <img
+        src={resolved}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+      />
+    </button>
+  );
+}
+
 export function MarkdownNoteViewer({
   note,
+  compact = false,
+  headerActions,
+  onOpenWikiLink,
+  onToggleTask,
 }: {
   note: StudyNoteDoc;
   /** 已废弃：不再提供网盘跳转，全部在网页内阅读 */
   driveUrl?: string;
+  /** 嵌入 Obsidian 双栏预览时隐藏重复的顶栏与搜索栏 */
+  compact?: boolean;
+  headerActions?: ReactNode;
+  onOpenWikiLink?: (targetTitle: string) => void;
+  onToggleTask?: (taskIndex: number) => void;
 }) {
   const [zoomImg, setZoomImg] = useState<string | null>(null);
   const [imgSearch, setImgSearch] = useState('');
@@ -198,41 +289,46 @@ export function MarkdownNoteViewer({
   }, [blocks, imgSearch, onlyImages]);
 
   return (
-    <article className="md-note-viewer">
-      <div className="md-note-head">
-        <div>
-          <div className="md-note-tags">
-            <span className="md-cat-pill">{note.category}</span>
-            <span className="md-stat-pill">{note.charCount.toLocaleString()} 字</span>
-            {note.imageCount > 0 && <span className="md-stat-pill">🖼 {note.imageCount} 张图解</span>}
+    <article className={`md-note-viewer ${compact ? 'compact' : ''}`}>
+      {!compact && (
+        <div className="md-note-head">
+          <div>
+            <div className="md-note-tags">
+              <span className="md-cat-pill">{note.category}</span>
+              <span className="md-stat-pill">{note.charCount.toLocaleString()} 字</span>
+              {note.imageCount > 0 && <span className="md-stat-pill">🖼 {note.imageCount} 张图解</span>}
+            </div>
+            <h2>{note.title}</h2>
+            {note.subtitle && <p className="md-note-sub">{note.subtitle}</p>}
           </div>
-          <h2>{note.title}</h2>
-          {note.subtitle && <p className="md-note-sub">{note.subtitle}</p>}
+          {headerActions && <div className="md-note-head-actions">{headerActions}</div>}
         </div>
-      </div>
+      )}
 
-      <div className="md-note-controls">
-        <label className="mm-search" style={{ maxWidth: '340px' }}>
-          <span aria-hidden="true">⌕</span>
-          <input
-            type="search"
-            value={imgSearch}
-            onChange={(e) => setImgSearch(e.target.value)}
-            placeholder="在当前笔记中筛选关键词…"
-          />
-        </label>
-        {note.imageCount > 0 && (
-          <button
-            type="button"
-            className={`md-filter-btn ${onlyImages ? 'active' : ''}`}
-            onClick={() => setOnlyImages((v) => !v)}
-          >
-            {onlyImages ? '✓ 仅看配图与标题' : `只看配图画廊 (${note.imageCount})`}
-          </button>
-        )}
-      </div>
+      {!compact && (
+        <div className="md-note-controls">
+          <label className="mm-search" style={{ maxWidth: '340px' }}>
+            <span aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              value={imgSearch}
+              onChange={(e) => setImgSearch(e.target.value)}
+              placeholder="在当前笔记中筛选关键词…"
+            />
+          </label>
+          {note.imageCount > 0 && (
+            <button
+              type="button"
+              className={`md-filter-btn ${onlyImages ? 'active' : ''}`}
+              onClick={() => setOnlyImages((v) => !v)}
+            >
+              {onlyImages ? '✓ 仅看配图与标题' : `只看配图画廊 (${note.imageCount})`}
+            </button>
+          )}
+        </div>
+      )}
 
-      {toc.length > 1 && !imgSearch && (
+      {!compact && toc.length > 1 && !imgSearch && (
         <nav className="md-toc" aria-label="笔记目录">
           <strong>章节速跳：</strong>
           <div className="md-toc-chips">
@@ -252,15 +348,25 @@ export function MarkdownNoteViewer({
       <div className={`md-note-body ${onlyImages ? 'gallery-mode' : ''}`}>
         {(() => {
           let figNo = 0;
+          let taskCounter = 0;
           const figTotal = blocks.filter((x) => x.type === 'img').length;
+          if (visibleBlocks.length === 0) {
+            return (
+              <p className="md-empty-hint">
+                {imgSearch
+                  ? '没有匹配该关键词的段落。'
+                  : '这里还没有内容——可以直接拍照上传手写笔记、或按 ⌘V / Ctrl+V 粘贴电脑截屏。'}
+              </p>
+            );
+          }
           return visibleBlocks.map((b, idx) => {
           if (b.type === 'h') {
             if (b.level === 1) return <h2 key={idx} id={b.id} className="md-h1">{b.text}</h2>;
             if (b.level === 2) return <h3 key={idx} id={b.id} className="md-h2">{b.text}</h3>;
             return <h4 key={idx} id={b.id} className="md-h3">{b.text}</h4>;
           }
-          if (b.type === 'p') return <p key={idx} className="md-p">{renderInline(b.text)}</p>;
-          if (b.type === 'quote') return <blockquote key={idx} className="md-quote">{renderInline(b.text)}</blockquote>;
+          if (b.type === 'p') return <p key={idx} className="md-p">{renderInline(b.text, onOpenWikiLink)}</p>;
+          if (b.type === 'quote') return <blockquote key={idx} className="md-quote">{renderInline(b.text, onOpenWikiLink)}</blockquote>;
           if (b.type === 'code') {
             return (
               <pre key={idx} className="md-code">
@@ -271,9 +377,28 @@ export function MarkdownNoteViewer({
           if (b.type === 'ul') {
             return (
               <ul key={idx} className="md-ul">
-                {b.items.map((it, j) => (
-                  <li key={j}>{renderInline(it)}</li>
-                ))}
+                {b.items.map((it, j) => {
+                  const taskM = it.match(/^\[( |x|X)\]\s+(.*)$/);
+                  if (taskM) {
+                    const checked = taskM[1].toLowerCase() === 'x';
+                    const thisTaskIdx = taskCounter++;
+                    return (
+                      <li key={j} className={`md-task-item ${checked ? 'checked' : ''}`}>
+                        <button
+                          type="button"
+                          className={`md-task-box ${checked ? 'checked' : ''}`}
+                          onClick={() => onToggleTask?.(thisTaskIdx)}
+                          disabled={!onToggleTask}
+                          aria-label={checked ? '已完成' : '未完成'}
+                        >
+                          {checked ? '✓' : ''}
+                        </button>
+                        <span>{renderInline(taskM[2], onOpenWikiLink)}</span>
+                      </li>
+                    );
+                  }
+                  return <li key={j}>{renderInline(it, onOpenWikiLink)}</li>;
+                })}
               </ul>
             );
           }
@@ -283,13 +408,13 @@ export function MarkdownNoteViewer({
                 <table className="viz-table">
                   <thead>
                     <tr>
-                      {b.headers.map((h, j) => <th key={j}>{renderInline(h)}</th>)}
+                      {b.headers.map((h, j) => <th key={j}>{renderInline(h, onOpenWikiLink)}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {b.rows.map((r, ri) => (
                       <tr key={ri}>
-                        {r.map((c, ci) => <td key={ci}>{renderInline(c)}</td>)}
+                        {r.map((c, ci) => <td key={ci}>{renderInline(c, onOpenWikiLink)}</td>)}
                       </tr>
                     ))}
                   </tbody>
@@ -297,14 +422,15 @@ export function MarkdownNoteViewer({
               </div>
             );
           }
-          const resolvedSrc = resolveNoteImgSrc(b.src);
           figNo += 1;
           return (
             <figure key={idx} className="md-figure">
-              <button type="button" className="md-img-btn" onClick={() => setZoomImg(resolvedSrc)}>
-                <img src={resolvedSrc} alt={b.alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-              </button>
-              {figTotal > 3 && <figcaption className="md-figcap">图 {figNo} / {figTotal}</figcaption>}
+              <ResolvedNoteImg src={b.src} alt={b.alt} onZoom={(url) => setZoomImg(url)} />
+              {(figTotal > 3 || (b.alt && b.alt !== '笔记配图')) && (
+                <figcaption className="md-figcap">
+                  {b.alt && b.alt !== '笔记配图' ? `${b.alt}${figTotal > 1 ? ` · 图 ${figNo}/${figTotal}` : ''}` : `图 ${figNo} / ${figTotal}`}
+                </figcaption>
+              )}
             </figure>
           );
           });
