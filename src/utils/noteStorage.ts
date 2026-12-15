@@ -374,19 +374,51 @@ export async function fetchCloudUserNotes(subject = '408'): Promise<UserNote[] |
   }
 }
 
-export async function saveUserNoteCloud(note: UserNote): Promise<UserNote | null> {
+export async function promoteLocalImagesInContent(content: string): Promise<{
+  content: string;
+  uploadedCount: number;
+}> {
+  if (!content.includes('local-img://')) {
+    return { content, uploadedCount: 0 };
+  }
+  let nextContent = content;
+  let uploadedCount = 0;
+  const matches = [...new Set(nextContent.match(/local-img:\/\/[a-z0-9_-]+/gi) || [])];
+  for (const localUri of matches) {
+    const found = await getGuestImageBlob(localUri);
+    if (!found) continue;
+    try {
+      const compressed = await compressImageFile(found.blob);
+      const up = await postCompressedImageToCloud(compressed.mime, compressed.dataB64);
+      nextContent = nextContent.split(localUri).join(up.url);
+      uploadedCount++;
+    } catch {
+      // keep local URI if upload fails
+    }
+  }
+  return { content: nextContent, uploadedCount };
+}
+
+export async function saveUserNoteCloud(
+  note: UserNote,
+  opts?: { keepalive?: boolean }
+): Promise<{ ok: true; note: UserNote } | { ok: false; error: string }> {
   try {
+    const payload = JSON.stringify(note);
     const res = await fetch(`/api/notes/${encodeURIComponent(note.id)}`, {
       method: 'PUT',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(note),
+      body: payload,
+      keepalive: Boolean(opts?.keepalive && payload.length < 60_000),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { note?: UserNote };
-    return data.note || note;
-  } catch {
-    return null;
+    const data = (await res.json().catch(() => ({}))) as { note?: UserNote; error?: string };
+    if (!res.ok) {
+      return { ok: false, error: data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, note: data.note || note };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : '网络异常' };
   }
 }
 
@@ -434,27 +466,13 @@ export async function syncAndMergeUserNotes(subject = '408'): Promise<{
       continue;
     }
 
-    let nextContent = ln.content;
-    if (hasLocalImages) {
-      const matches = [...new Set(nextContent.match(/local-img:\/\/[a-z0-9_-]+/gi) || [])];
-      for (const localUri of matches) {
-        const found = await getGuestImageBlob(localUri);
-        if (!found) continue;
-        try {
-          const compressed = await compressImageFile(found.blob);
-          const up = await postCompressedImageToCloud(compressed.mime, compressed.dataB64);
-          nextContent = nextContent.split(localUri).join(up.url);
-          uploadedImages++;
-        } catch {
-          // keep local URI if upload fails
-        }
-      }
-    }
+    const promoted = await promoteLocalImagesInContent(ln.content);
+    uploadedImages += promoted.uploadedCount;
 
-    const toPush: UserNote = { ...ln, content: nextContent };
+    const toPush: UserNote = { ...ln, content: promoted.content };
     const saved = await saveUserNoteCloud(toPush);
-    if (saved) {
-      mergedMap.set(saved.id, saved);
+    if (saved.ok) {
+      mergedMap.set(saved.note.id, saved.note);
       uploadedNotes++;
     } else {
       mergedMap.set(toPush.id, toPush);

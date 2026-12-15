@@ -12,6 +12,7 @@ import {
   deleteUserNoteCloud,
   formatShortTime,
   loadLocalUserNotes,
+  promoteLocalImagesInContent,
   saveLocalUserNotes,
   saveUserNoteCloud,
   sortNotes,
@@ -157,17 +158,40 @@ export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?:
     };
   }, [isLoggedIn]);
 
-  // Flush debounced cloud save on unmount
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-      if (pendingNoteRef.current && cloudSync.user) {
-        void saveUserNoteCloud(pendingNoteRef.current);
-      }
-    };
+  const flushPendingSave = useCallback((keepalive = false) => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const toSave = pendingNoteRef.current;
+    pendingNoteRef.current = null;
+    if (toSave && cloudSync.user) {
+      void saveUserNoteCloud(toSave, { keepalive });
+    }
   }, []);
+
+  // Flush debounced cloud save on unmount or tab background/close
+  useEffect(() => {
+    const onPageHide = () => flushPendingSave(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushPendingSave(true);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flushPendingSave(true);
+    };
+  }, [flushPendingSave]);
+
+  const selectNote = useCallback(
+    (nextId: string) => {
+      flushPendingSave(false);
+      setActiveNoteId(nextId);
+    },
+    [flushPendingSave]
+  );
 
   const handleUpdateUserNote = useCallback(
     (updated: UserNote) => {
@@ -190,16 +214,80 @@ export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?:
         pendingNoteRef.current = null;
         saveTimerRef.current = null;
         if (!toSave) return;
-        saveUserNoteCloud(toSave).then((saved) => {
-          setNoteSaveStatus(saved ? 'saved' : 'error');
+        saveUserNoteCloud(toSave).then((res) => {
+          setNoteSaveStatus(res.ok ? 'saved' : 'error');
         });
       }, 750);
     },
     [isLoggedIn]
   );
 
+  const handleSaveUserNoteNow = useCallback(
+    async (current: UserNote): Promise<{ ok: boolean; cloud: boolean; message: string }> => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingNoteRef.current = null;
+
+      let noteToSave: UserNote = {
+        ...current,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setUserNotes((prev) => {
+        const exists = prev.some((n) => n.id === noteToSave.id);
+        const next = (exists ? prev.map((n) => (n.id === noteToSave.id ? noteToSave : n)) : [noteToSave, ...prev]).sort(sortNotes);
+        saveLocalUserNotes(next, '408');
+        return next;
+      });
+
+      if (!cloudSync.user) {
+        setNoteSaveStatus('local');
+        return {
+          ok: true,
+          cloud: false,
+          message: '✓ 已保存到本机浏览器（登录左下角账号后可自动手机↔电脑云端同步）',
+        };
+      }
+
+      setNoteSaveStatus('saving');
+      const promoted = await promoteLocalImagesInContent(noteToSave.content);
+      if (promoted.uploadedCount > 0) {
+        noteToSave = { ...noteToSave, content: promoted.content };
+      }
+
+      const res = await saveUserNoteCloud(noteToSave);
+      if (res.ok) {
+        setUserNotes((prev) => {
+          const next = prev.map((n) => (n.id === res.note.id ? res.note : n)).sort(sortNotes);
+          saveLocalUserNotes(next, '408');
+          return next;
+        });
+        setNoteSaveStatus('saved');
+        return {
+          ok: true,
+          cloud: true,
+          message:
+            promoted.uploadedCount > 0
+              ? `✓ 已保存到云端（含 ${promoted.uploadedCount} 张本地图片已上传同步）`
+              : '✓ 已保存到云端（手机 / iPad / 电脑多端同步）',
+        };
+      }
+
+      setNoteSaveStatus('error');
+      return {
+        ok: false,
+        cloud: false,
+        message: `⚠ 云端同步失败（${res.error}），内容已安全保存在本机`,
+      };
+    },
+    []
+  );
+
   const handleCreateUserNote = useCallback(
     (preset?: Partial<UserNote>) => {
+      flushPendingSave(false);
       const fresh = createBlankNote({ subject: '408', ...preset });
       setUserNotes((prev) => {
         const next = [fresh, ...prev].sort(sortNotes);
@@ -212,14 +300,14 @@ export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?:
       setEditorInitialMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'edit');
       if (isLoggedIn) {
         setNoteSaveStatus('saving');
-        saveUserNoteCloud(fresh).then((saved) => {
-          setNoteSaveStatus(saved ? 'saved' : 'error');
+        saveUserNoteCloud(fresh).then((res) => {
+          setNoteSaveStatus(res.ok ? 'saved' : 'error');
         });
       } else {
         setNoteSaveStatus('local');
       }
     },
-    [isLoggedIn]
+    [flushPendingSave, isLoggedIn]
   );
 
   const handleDeleteUserNote = useCallback(
@@ -791,7 +879,7 @@ export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?:
                         type="button"
                         className={`notes-list-item ${activeUserNote?.id === n.id ? 'active' : ''}`}
                         onClick={() => {
-                          setActiveNoteId(n.id);
+                          selectNote(n.id);
                           setEditorInitialMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'read');
                         }}
                       >
@@ -822,7 +910,7 @@ export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?:
                       key={n.id}
                       type="button"
                       className={`notes-list-item ${!activeUserNote && currentBuiltInNote?.id === n.id ? 'active' : ''}`}
-                      onClick={() => setActiveNoteId(n.id)}
+                      onClick={() => selectNote(n.id)}
                     >
                       <strong>{n.title}</strong>
                       <small>
@@ -852,6 +940,7 @@ export function SprintNotesView({ initialSub = 'algo-handbook' }: { initialSub?:
                 saveStatus={noteSaveStatus}
                 initialMode={editorInitialMode}
                 onChange={handleUpdateUserNote}
+                onSaveNow={handleSaveUserNoteNow}
                 onDelete={handleDeleteUserNote}
                 onOpenWikiLink={handleOpenWikiLink}
               />

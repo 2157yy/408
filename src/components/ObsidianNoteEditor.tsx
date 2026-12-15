@@ -28,6 +28,7 @@ interface ObsidianNoteEditorProps {
   saveStatus: 'saved' | 'saving' | 'local' | 'error';
   initialMode?: EditorViewMode;
   onChange: (updated: UserNote) => void;
+  onSaveNow: (current: UserNote) => Promise<{ ok: boolean; cloud: boolean; message: string }>;
   onDelete: (id: string) => void;
   onOpenWikiLink: (title: string) => void;
 }
@@ -56,6 +57,7 @@ export function ObsidianNoteEditor({
   saveStatus,
   initialMode,
   onChange,
+  onSaveNow,
   onDelete,
   onOpenWikiLink,
 }: ObsidianNoteEditorProps) {
@@ -66,6 +68,9 @@ export function ObsidianNoteEditor({
   const [toast, setToast] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [manualSaving, setManualSaving] = useState(false);
+  const [hasUnsavedEdit, setHasUnsavedEdit] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string>('');
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -77,21 +82,30 @@ export function ObsidianNoteEditor({
   useEffect(() => {
     setConfirmDelete(false);
     setShowWikiPicker(false);
+    setHasUnsavedEdit(false);
+    setLastSavedAt('');
     if (initialMode) {
       setMode(defaultViewMode(initialMode));
     }
   }, [note.id, initialMode]);
 
+  useEffect(() => {
+    if (saveStatus === 'saved') {
+      setHasUnsavedEdit(false);
+    }
+  }, [saveStatus]);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((cur) => (cur === msg ? null : cur));
-    }, 3200);
+    }, 3600);
   }, []);
 
   const patchNote = useCallback(
     (patch: Partial<UserNote>) => {
       const cur = noteRef.current;
+      setHasUnsavedEdit(true);
       onChange({
         ...cur,
         ...patch,
@@ -101,9 +115,33 @@ export function ObsidianNoteEditor({
     [onChange]
   );
 
-  // Cmd/Ctrl + E toggles Read / Edit just like Obsidian
+  const handleManualSave = useCallback(
+    async (switchToRead = false) => {
+      if (manualSaving) return;
+      setManualSaving(true);
+      try {
+        const res = await onSaveNow(noteRef.current);
+        if (res.ok) {
+          setHasUnsavedEdit(false);
+          setLastSavedAt(timeHHMM());
+          if (switchToRead) setMode('read');
+        }
+        showToast(res.message);
+      } finally {
+        setManualSaving(false);
+      }
+    },
+    [manualSaving, onSaveNow, showToast]
+  );
+
+  // Cmd/Ctrl + S saves immediately; Cmd/Ctrl + E toggles Read / Edit just like Obsidian
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleManualSave(false);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setMode((prev) => {
@@ -114,7 +152,7 @@ export function ObsidianNoteEditor({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [handleManualSave]);
 
   const insertAtCursor = useCallback(
     (snippet: string, selectOffset?: { start: number; end: number }) => {
@@ -344,15 +382,17 @@ export function ObsidianNoteEditor({
   const studyDoc = useMemo(() => userNoteToStudyDoc(note), [note]);
 
   const statusText =
-    saveStatus === 'saving'
-      ? '同步中…'
-      : saveStatus === 'saved'
-        ? isLoggedIn
-          ? '☁️ 已自动云端同步'
-          : '💾 已存本机'
-        : saveStatus === 'error'
-          ? '⚠ 云端同步失败，已存本机'
-          : '💾 本地保存（登录可手机↔电脑同步）';
+    manualSaving || saveStatus === 'saving'
+      ? '正在保存…'
+      : saveStatus === 'error'
+        ? '⚠ 云端未同步（点保存重试）'
+        : isLoggedIn
+          ? lastSavedAt
+            ? `☁️ 已存云端 ${lastSavedAt}`
+            : '☁️ 云端自动保存已开启'
+          : lastSavedAt
+            ? `💾 已存本机 ${lastSavedAt}`
+            : '💾 已存本机（登录可跨端同步）';
 
   return (
     <div
@@ -421,6 +461,15 @@ export function ObsidianNoteEditor({
         </div>
 
         <div className="obs-topbar-right">
+          <button
+            type="button"
+            className={`obs-save-btn ${hasUnsavedEdit || saveStatus === 'error' ? 'dirty' : ''}`}
+            onClick={() => void handleManualSave(false)}
+            disabled={manualSaving}
+            title="立即保存笔记（快捷键 ⌘S / Ctrl+S）"
+          >
+            {manualSaving ? '保存中…' : saveStatus === 'error' ? '💾 重试保存' : hasUnsavedEdit ? '💾 保存笔记 *' : '💾 保存笔记'}
+          </button>
           <span className={`obs-sync-pill ${saveStatus}`} title={formatShortTime(note.updatedAt)}>
             {statusText}
           </span>
@@ -689,6 +738,32 @@ export function ObsidianNoteEditor({
                 />
               </div>
             )}
+          </div>
+
+          <div className="obs-bottom-bar">
+            <span className="obs-bottom-tip">
+              {isLoggedIn
+                ? '每次编辑都会自动保存，也可以点击右侧按钮立即同步到云端（快捷键 ⌘S / Ctrl+S）'
+                : '内容已自动保存在当前浏览器；点左侧「登录」后，手机拍照与电脑截屏将自动云端同步'}
+            </span>
+            <div className="obs-bottom-actions">
+              <button
+                type="button"
+                className="obs-save-btn dirty"
+                onClick={() => void handleManualSave(false)}
+                disabled={manualSaving}
+              >
+                {manualSaving ? '保存中…' : '💾 立即保存 (⌘S)'}
+              </button>
+              <button
+                type="button"
+                className="obs-icon-btn"
+                onClick={() => void handleManualSave(true)}
+                disabled={manualSaving}
+              >
+                ✓ 保存并阅读
+              </button>
+            </div>
           </div>
         </>
       )}
